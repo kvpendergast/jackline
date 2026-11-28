@@ -3004,6 +3004,28 @@
                     "updatedAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "lastUsedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "lastAllowedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -3013,7 +3035,9 @@
                     "userId",
                     "tenantId",
                     "createdAt",
-                    "updatedAt"
+                    "updatedAt",
+                    "lastUsedAt",
+                    "lastAllowedAt"
                   ],
                   "additionalProperties": false
                 }
@@ -3110,6 +3134,28 @@
                   "additionalProperties": false
                 }
               },
+              "lastUsedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lastAllowedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "mcpUrl": {
                 "type": "string",
                 "format": "uri"
@@ -3125,6 +3171,8 @@
               "updatedAt",
               "roleIds",
               "toolOverrides",
+              "lastUsedAt",
+              "lastAllowedAt",
               "mcpUrl"
             ],
             "additionalProperties": false
@@ -3448,6 +3496,28 @@
               "updatedAt": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "lastUsedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lastAllowedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -3457,7 +3527,9 @@
               "userId",
               "tenantId",
               "createdAt",
-              "updatedAt"
+              "updatedAt",
+              "lastUsedAt",
+              "lastAllowedAt"
             ],
             "additionalProperties": false
           }
