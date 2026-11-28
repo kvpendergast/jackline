@@ -1,4 +1,4 @@
-import { api, apiPage } from "@/lib/api";
+import { api, apiPage, apiPageAll } from "@/lib/api";
 import type {
   ClientKind,
   ClientRegistrationType,
@@ -8,6 +8,7 @@ import type {
   PublicAuditEvent,
   PublicClient,
   PublicConnection,
+  PublicOAuthApp,
   PublicConnectionDetail,
   PublicGatewayCredential,
   PublicRole,
@@ -65,6 +66,12 @@ export const jacklineApi = {
       searchParams: { limit: "100" },
     }),
 
+  listAllServers: (tenantId: string) =>
+    apiPageAll<PublicServer>("/api/v1/servers", {
+      tenantId,
+      searchParams: { limit: "100" },
+    }),
+
   createServer: (
     tenantId: string,
     body: {
@@ -82,6 +89,7 @@ export const jacklineApi = {
       oauthRegistrationUrl?: string | null;
       oauthResource?: string | null;
       oauthClientId?: string | null;
+      oauthAppId?: string | null;
     },
   ) => api<PublicServer>("/api/v1/servers", { tenantId, method: "POST", body }),
 
@@ -104,6 +112,7 @@ export const jacklineApi = {
       oauthRegistrationUrl?: string | null;
       oauthResource?: string | null;
       oauthClientId?: string | null;
+      oauthAppId?: string | null;
       requiresApproval?: boolean;
     },
   ) =>
@@ -111,6 +120,58 @@ export const jacklineApi = {
       tenantId,
       method: "PATCH",
       body,
+    }),
+
+  // Shared OAuth apps (client secret is write-only; never returned).
+  listOAuthApps: (tenantId: string) =>
+    api<{ items: PublicOAuthApp[] }>("/api/v1/oauth-apps", { tenantId }),
+
+  createOAuthApp: (
+    tenantId: string,
+    body: {
+      name: string;
+      clientId: string;
+      clientSecret?: string;
+      authorizeUrl?: string | null;
+      tokenUrl?: string | null;
+      registrationUrl?: string | null;
+    },
+  ) =>
+    api<PublicOAuthApp>("/api/v1/oauth-apps", { tenantId, method: "POST", body }),
+
+  createOAuthAppFromServer: (
+    tenantId: string,
+    body: { serverId: string; name: string },
+  ) =>
+    api<PublicOAuthApp>("/api/v1/oauth-apps/from-server", {
+      tenantId,
+      method: "POST",
+      body,
+    }),
+
+  updateOAuthApp: (
+    tenantId: string,
+    id: string,
+    body: {
+      name?: string;
+      clientId?: string;
+      clientSecret?: string;
+      authorizeUrl?: string | null;
+      tokenUrl?: string | null;
+      registrationUrl?: string | null;
+    },
+  ) =>
+    api<PublicOAuthApp>(`/api/v1/oauth-apps/${id}`, {
+      tenantId,
+      method: "PATCH",
+      body,
+    }),
+
+  deleteOAuthApp: (tenantId: string, id: string, options?: { detach?: boolean }) =>
+    api<PublicOAuthApp>(`/api/v1/oauth-apps/${id}`, {
+      tenantId,
+      method: "DELETE",
+      ...(options?.detach ? { searchParams: { detach: "true" } } : {}),
     }),
 
   discoverServerOauth: (tenantId: string, baseUrl: string) =>
@@ -141,6 +202,12 @@ export const jacklineApi = {
 
   listTools: (tenantId: string, serverId?: string) =>
     apiPage<PublicTool>("/api/v1/tools", {
+      tenantId,
+      searchParams: { limit: "100", serverId },
+    }),
+
+  listAllTools: (tenantId: string, serverId?: string) =>
+    apiPageAll<PublicTool>("/api/v1/tools", {
       tenantId,
       searchParams: { limit: "100", serverId },
     }),
@@ -528,12 +595,43 @@ export const jacklineApi = {
   startOauthConnect: (
     tenantId: string,
     serverId: string,
-    returnTo?: string | null,
+    options?: {
+      returnTo?: string | null;
+      mode?: "connect" | "add" | "reconnect";
+      accountId?: string;
+      expectedEmail?: string;
+      label?: string;
+    },
   ) =>
     api<{ authorizeUrl: string; redirectUri: string }>("/api/v1/oauth/start", {
       tenantId,
       method: "POST",
-      body: { serverId, ...(returnTo ? { returnTo } : {}) },
+      body: {
+        serverId,
+        ...(options?.returnTo ? { returnTo: options.returnTo } : {}),
+        ...(options?.mode ? { mode: options.mode } : {}),
+        ...(options?.accountId ? { accountId: options.accountId } : {}),
+        ...(options?.expectedEmail ? { expectedEmail: options.expectedEmail } : {}),
+        ...(options?.label ? { label: options.label } : {}),
+      },
+    }),
+
+  renameUpstreamAccount: (tenantId: string, accountId: string, label: string) =>
+    api<import("@jackline/shared").MyAccessAccount>(
+      `/api/v1/me/accounts/${accountId}`,
+      { tenantId, method: "PATCH", body: { label } },
+    ),
+
+  makeDefaultUpstreamAccount: (tenantId: string, accountId: string) =>
+    api<import("@jackline/shared").MyAccessAccount>(
+      `/api/v1/me/accounts/${accountId}/default`,
+      { tenantId, method: "POST" },
+    ),
+
+  deleteUpstreamAccount: (tenantId: string, accountId: string) =>
+    api<{ deleted: true }>(`/api/v1/me/accounts/${accountId}`, {
+      tenantId,
+      method: "DELETE",
     }),
 
   upsertMyAccessCredential: (

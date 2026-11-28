@@ -1,10 +1,10 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
 import type { Logger } from "pino";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { db, secrets, servers, tools, type Tool } from "@jackline/db";
+import { db, secrets, servers, tools, upstreamAccounts, type Tool } from "@jackline/db";
 import {
   BadRequestError,
   JacklineError,
@@ -19,6 +19,7 @@ import {
 } from "@jackline/shared";
 import { getSecretBox, secretAad } from "../../lib/secrets/secretBox.js";
 import { importToolsFromOpenApi } from "./importOpenApi.js";
+import { loadOAuthClientOverrideForServer } from "../oauthApps/credentials.js";
 
 function toPublicTool(row: Tool): PublicTool {
   return {
@@ -121,6 +122,16 @@ async function resolveUpstreamBearer(
       key: secretRow.id,
       plaintext,
       withLock: lockSecretRow(secretRow),
+      // Shared OAuth app: refresh with the app's current (possibly rotated) secret.
+      ...(secretRow.serverId
+        ? {
+            clientOverride: () =>
+              loadOAuthClientOverrideForServer(
+                secretRow.tenantId,
+                secretRow.serverId!,
+              ),
+          }
+        : {}),
     });
     if (token.isErr()) return err(token.error);
     return ok(token.value.accessToken);
@@ -177,9 +188,13 @@ async function loadSyncSecret(
   }
 
   const kind = upstreamSecretKind(authMethod);
-  const [personal] = await db
-    .select()
+  const personalRows = await db
+    .select({ secret: secrets, isDefault: upstreamAccounts.isDefault })
     .from(secrets)
+    .leftJoin(
+      upstreamAccounts,
+      eq(upstreamAccounts.id, secrets.upstreamAccountId),
+    )
     .where(
       and(
         eq(secrets.tenantId, tenantId),
@@ -189,7 +204,9 @@ async function loadSyncSecret(
         isNull(secrets.connectionId),
       ),
     )
+    .orderBy(desc(upstreamAccounts.isDefault), desc(secrets.updatedAt))
     .limit(1);
+  const personal = personalRows[0]?.secret;
 
   if (personal) return decryptSecretRow(personal);
 

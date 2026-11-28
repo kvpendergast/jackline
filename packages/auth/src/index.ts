@@ -17,6 +17,8 @@ export {
   generateMcpAccessToken,
   generateMcpRefreshToken,
   generateMcpAuthorizationCode,
+  generateApiUserAccessToken,
+  generateApiUserRefreshToken,
   generatePeerGrantSecret,
   generateKnockSecret,
   generateExchangeToken,
@@ -31,3 +33,9 @@ export {
   probeGoogleCredentials,
   type GoogleCredentialProbeResult,
 } from "./probeGoogleCredentials.js";
+export {
+  setEmailVerificationBypassPolicy,
+  isEmailVerificationBypassed,
+  shouldBypassEmailVerification,
+  type EmailVerificationBypassPolicy,
+} from "./emailVerificationBypass.js";
