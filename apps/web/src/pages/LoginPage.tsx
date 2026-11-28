@@ -1,3 +1,4 @@
+import { safeLoginReturnTo } from "@jackline/shared";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -10,11 +11,50 @@ import { authCompleteRedirect } from "@/pages/AuthCompletePage";
 
 const PLATFORM_GOOGLE_ID = "google";
 
+function oauthErrorMessage(code: string, description?: string | null): string {
+  const detail = description?.trim();
+  const withDetail = (message: string) =>
+    detail ? `${message} (${detail})` : message;
+
+  switch (code) {
+    case "account_not_linked":
+      return "This Google email matches an existing password account that is not verified yet. Sign in with email and password first — we will send a verification link — then try Google again.";
+    case "unable_to_create_user":
+      return "Could not create your account from Google. Try again or use email and password.";
+    case "unable_to_create_session":
+      return "Signed in with Google but could not start a session. Try again.";
+    case "signup_disabled":
+      return "New account creation is disabled on this instance. Ask an admin for an invite.";
+    case "state_mismatch":
+    case "please_restart_the_process":
+      return "Sign-in expired or was interrupted. Please try Google again.";
+    case "oauth_provider_not_found":
+      return "Google sign-in is not enabled on this instance. Ask an operator to set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.";
+    case "invalid_code":
+      return withDetail(
+        "Google sign-in failed while exchanging the auth code. Confirm the Google Cloud OAuth client secret matches Secret Manager (jackline-pulumi-googleClientSecret) and that the authorized redirect URI is exactly /api/auth/callback/google.",
+      );
+    default:
+      return withDetail(
+        `Google sign-in failed (${code.replace(/_/g, " ")}). Try again.`,
+      );
+  }
+}
+
+function loginErrorCallbackUrl(): string {
+  return `${window.location.origin}/login`;
+}
+
 export function LoginPage() {
   const { user, loading, refresh } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const returnTo = searchParams.get("return_to");
+  const returnTo = safeLoginReturnTo(
+    searchParams.get("return_to"),
+    window.location.origin,
+  );
+  const oauthError = searchParams.get("error");
+  const oauthErrorDescription = searchParams.get("error_description");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [inviteToken, setInviteToken] = useState("");
@@ -39,6 +79,12 @@ export function LoginPage() {
       .then((s) => setSignupOpen(s.open))
       .catch(() => setSignupOpen(false));
   }, []);
+
+  useEffect(() => {
+    if (oauthError) {
+      setError(oauthErrorMessage(oauthError, oauthErrorDescription));
+    }
+  }, [oauthError, oauthErrorDescription]);
 
   function finishLoginRedirect() {
     if (returnTo) {
@@ -73,7 +119,10 @@ export function LoginPage() {
       if (result.error) {
         const code = result.error.code ?? "";
         if (code === "EMAIL_NOT_VERIFIED") {
-          navigate("/verify-email", { replace: true, state: { email } });
+          navigate("/verify-email", {
+            replace: true,
+            state: { email, returnTo },
+          });
           return;
         }
         setError(result.error.message ?? "Sign in failed");
@@ -102,6 +151,7 @@ export function LoginPage() {
           intent === "login" ? inviteToken.trim() || undefined : undefined,
           returnTo,
         ),
+        errorCallbackURL: loginErrorCallbackUrl(),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google sign-in failed");
@@ -120,6 +170,7 @@ export function LoginPage() {
           inviteToken.trim() || undefined,
           returnTo,
         ),
+        errorCallbackURL: loginErrorCallbackUrl(),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "SSO failed");
@@ -211,8 +262,11 @@ export function LoginPage() {
 }
 
 export function SignupPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, refresh } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const oauthError = searchParams.get("error");
+  const oauthErrorDescription = searchParams.get("error_description");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -223,6 +277,7 @@ export function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [signupOpen, setSignupOpen] = useState<boolean | null>(null);
+  const [verificationSkipped, setVerificationSkipped] = useState(false);
 
   const googleProvider = providers.find((p) => p.providerId === PLATFORM_GOOGLE_ID);
 
@@ -235,7 +290,17 @@ export function SignupPage() {
       .signupStatus()
       .then((s) => setSignupOpen(s.open))
       .catch(() => setSignupOpen(false));
+    void jacklineApi
+      .getEmailDeliveryStatus()
+      .then((s) => setVerificationSkipped(s.verificationSkipped))
+      .catch(() => setVerificationSkipped(false));
   }, []);
+
+  useEffect(() => {
+    if (oauthError) {
+      setError(oauthErrorMessage(oauthError, oauthErrorDescription));
+    }
+  }, [oauthError, oauthErrorDescription]);
 
   if (!loading && user?.emailVerified) {
     return <Navigate to="/dashboard" replace />;
@@ -250,7 +315,18 @@ export function SignupPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await jacklineApi.signup({ name, email, password, organizationName });
+      const result = await jacklineApi.signup({
+        name,
+        email,
+        password,
+        organizationName,
+      });
+      if (result.user.emailVerified) {
+        // No email provider: the API skipped verification and signed us in.
+        await refresh();
+        navigate("/auth/complete?intent=login", { replace: true });
+        return;
+      }
       navigate("/verify-email", { replace: true, state: { email } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
@@ -266,6 +342,7 @@ export function SignupPage() {
       await authClient.signIn.social({
         provider: "google",
         callbackURL: authCompleteRedirect("signup"),
+        errorCallbackURL: loginErrorCallbackUrl(),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google sign-up failed");
@@ -343,6 +420,12 @@ export function SignupPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
+        {verificationSkipped ? (
+          <p className="text-xs text-muted-foreground">
+            Email isn't configured on this instance, so your email address
+            won't be verified. Set up Settings → Email before inviting others.
+          </p>
+        ) : null}
         {error ? <p className="text-sm text-deny">{error}</p> : null}
         <Button type="submit" className="w-full" disabled={submitting}>
           {submitting ? "Creating…" : "Create organization"}
