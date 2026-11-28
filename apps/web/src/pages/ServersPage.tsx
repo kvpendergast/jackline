@@ -67,15 +67,15 @@ export function ServersPage() {
 
   async function load() {
     if (!tenantId) return;
-    const [page, apps] = await Promise.all([
-      jacklineApi.listServers(tenantId),
+    const [allServers, apps] = await Promise.all([
+      jacklineApi.listAllServers(tenantId),
       jacklineApi
         .listOAuthApps(tenantId)
         .then((r) => r.items)
         // Non-admins / older APIs: the selector is simply empty.
         .catch(() => [] as PublicOAuthApp[]),
     ]);
-    setItems(page.items);
+    setItems(allServers);
     setOauthApps(apps);
   }
 
@@ -193,6 +193,12 @@ export function ServersPage() {
                     <div className="min-w-0">
                       <div className="font-medium">{row.name}</div>
                       <MonoId>{row.id.slice(0, 8)}…</MonoId>
+                      {row.connectedAccountCount > 0 ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {row.connectedAccountCount} connected{" "}
+                          {row.connectedAccountCount === 1 ? "account" : "accounts"}
+                        </p>
+                      ) : null}
                       {row.source === "catalog" || row.connectorKey ? (
                         <div className="mt-1 flex flex-wrap gap-1">
                           {row.source === "catalog" ? (

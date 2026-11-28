@@ -1,4 +1,4 @@
-import { api, apiPage } from "@/lib/api";
+import { api, apiPage, apiPageAll } from "@/lib/api";
 import type {
   ClientKind,
   ClientRegistrationType,
@@ -62,6 +62,12 @@ export const jacklineApi = {
 
   listServers: (tenantId: string) =>
     apiPage<PublicServer>("/api/v1/servers", {
+      tenantId,
+      searchParams: { limit: "100" },
+    }),
+
+  listAllServers: (tenantId: string) =>
+    apiPageAll<PublicServer>("/api/v1/servers", {
       tenantId,
       searchParams: { limit: "100" },
     }),
@@ -196,6 +202,12 @@ export const jacklineApi = {
 
   listTools: (tenantId: string, serverId?: string) =>
     apiPage<PublicTool>("/api/v1/tools", {
+      tenantId,
+      searchParams: { limit: "100", serverId },
+    }),
+
+  listAllTools: (tenantId: string, serverId?: string) =>
+    apiPageAll<PublicTool>("/api/v1/tools", {
       tenantId,
       searchParams: { limit: "100", serverId },
     }),
@@ -583,12 +595,43 @@ export const jacklineApi = {
   startOauthConnect: (
     tenantId: string,
     serverId: string,
-    returnTo?: string | null,
+    options?: {
+      returnTo?: string | null;
+      mode?: "connect" | "add" | "reconnect";
+      accountId?: string;
+      expectedEmail?: string;
+      label?: string;
+    },
   ) =>
     api<{ authorizeUrl: string; redirectUri: string }>("/api/v1/oauth/start", {
       tenantId,
       method: "POST",
-      body: { serverId, ...(returnTo ? { returnTo } : {}) },
+      body: {
+        serverId,
+        ...(options?.returnTo ? { returnTo: options.returnTo } : {}),
+        ...(options?.mode ? { mode: options.mode } : {}),
+        ...(options?.accountId ? { accountId: options.accountId } : {}),
+        ...(options?.expectedEmail ? { expectedEmail: options.expectedEmail } : {}),
+        ...(options?.label ? { label: options.label } : {}),
+      },
+    }),
+
+  renameUpstreamAccount: (tenantId: string, accountId: string, label: string) =>
+    api<import("@jackline/shared").MyAccessAccount>(
+      `/api/v1/me/accounts/${accountId}`,
+      { tenantId, method: "PATCH", body: { label } },
+    ),
+
+  makeDefaultUpstreamAccount: (tenantId: string, accountId: string) =>
+    api<import("@jackline/shared").MyAccessAccount>(
+      `/api/v1/me/accounts/${accountId}/default`,
+      { tenantId, method: "POST" },
+    ),
+
+  deleteUpstreamAccount: (tenantId: string, accountId: string) =>
+    api<{ deleted: true }>(`/api/v1/me/accounts/${accountId}`, {
+      tenantId,
+      method: "DELETE",
     }),
 
   upsertMyAccessCredential: (
