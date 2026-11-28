@@ -163,8 +163,8 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await authClient.signIn.oauth2({
-        providerId,
+      await authClient.signIn.social({
+        provider: providerId,
         callbackURL: authCompleteRedirect(
           "login",
           inviteToken.trim() || undefined,

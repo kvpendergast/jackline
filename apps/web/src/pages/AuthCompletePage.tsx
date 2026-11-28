@@ -99,8 +99,8 @@ export function AuthCompletePage() {
     }
     if (result.status === "require_sso") {
       await authClient.signOut();
-      await authClient.signIn.oauth2({
-        providerId: result.providerId,
+      await authClient.signIn.social({
+        provider: result.providerId,
         callbackURL: authCompleteUrl(intent, inviteToken, returnTo),
         errorCallbackURL: `${window.location.origin}/login`,
       });
