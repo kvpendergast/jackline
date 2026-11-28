@@ -412,11 +412,15 @@ export async function createHumanUserWithSession(input: {
   const hash = await ctx.password.hash(input.password);
   let createdUser: CreatedHumanUser;
   try {
-    const row = await ctx.internalAdapter.createUser({
-      email: normalizedEmail,
-      name: input.name,
-      emailVerified: false,
-    });
+    // Better Auth 1.7 requires a provisioning source (same one public email signup uses).
+    const row = await ctx.internalAdapter.createUser(
+      {
+        email: normalizedEmail,
+        name: input.name,
+        emailVerified: false,
+      },
+      { method: "email-password" },
+    );
     if (!row) {
       return { ok: false, message: "Failed to create user" };
     }
