@@ -4,7 +4,7 @@ Thanks for helping improve Jackline. This repo is a pnpm monorepo (API, gateway,
 
 ## Quick start
 
-1. Prerequisites: **Node 22+**, **pnpm 10.16+**, **Postgres 16+**
+1. Prerequisites: **Node 26+**, **pnpm 10.16+**, **Postgres 16+**
 2. Copy env and set secrets (see [README](README.md#setup)):
 
    ```bash
