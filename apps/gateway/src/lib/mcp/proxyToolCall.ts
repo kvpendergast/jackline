@@ -2,11 +2,16 @@ import { and, eq } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
 import { db, servers, tools } from "@jackline/db";
 import {
+  annotateToolResultWithAccount,
   BadRequestError,
+  formatAccountList,
   JacklineError,
   NotFoundError,
+  resolveUpstreamAccount,
+  stripAccountArg,
   UpstreamCredentialFailureError,
   isInvalidUpstreamTokenError,
+  type UpstreamAccountRef,
 } from "@jackline/shared";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { GatewayConnectionContext } from "../auth/types.js";
@@ -15,12 +20,18 @@ import {
   assertHttpBinding,
   proxyHttpToolCall,
 } from "./proxyHttpToolCall.js";
+import { callWithAuthRetry, type UpstreamAttemptFailure } from "./authRetry.js";
 import {
   connectUpstream,
   formatUpstreamError,
   upstreamExpiredCredentialError,
+  type UpstreamAuthOptions,
   type UpstreamServerRow,
 } from "./upstreamClient.js";
+import {
+  listUpstreamAccountsByServer,
+  touchUpstreamAccountUsed,
+} from "./upstreamAccounts.js";
 
 async function touchServerHealth(
   serverId: string,
@@ -46,9 +57,9 @@ function toolResultErrorText(result: CallToolResult): string {
 }
 
 /**
- * One MCP tools/call attempt. Auth-looking tool isError / transport failures
- * are returned as INTERNAL errors whose message matches
- * {@link isInvalidUpstreamTokenError} so callers can refresh + retry.
+ * One MCP tools/call attempt. Connect-phase auth failures are already
+ * refresh-retried inside {@link connectUpstream}; only a tools/call that the
+ * upstream rejects as unauthorized is flagged `authRejected` for one retry.
  */
 async function attemptMcpToolCall(
   ctx: GatewayConnectionContext,
@@ -56,19 +67,25 @@ async function attemptMcpToolCall(
   server: UpstreamServerRow,
   toolName: string,
   args: Record<string, unknown>,
-  options?: { forceRefresh?: boolean },
-): Promise<Result<CallToolResult, JacklineError>> {
+  forceRefresh: boolean,
+  auth?: UpstreamAuthOptions,
+): Promise<Result<CallToolResult, UpstreamAttemptFailure>> {
   const connected = await connectUpstream(
     ctx.log,
     ctx.tenantId,
     ctx.connection.userId,
     server,
-    options,
+    { ...auth, ...(forceRefresh ? { forceRefresh: true } : {}) },
   );
   if (connected.isErr()) {
     await touchServerHealth(server.id, "unhealthy");
-    return err(connected.error);
+    return err({ error: connected.error, authRejected: false });
   }
+
+  const authRejected = (e: JacklineError) =>
+    server.authMethod === "oauth" &&
+    !(e instanceof UpstreamCredentialFailureError) &&
+    isInvalidUpstreamTokenError(e.message);
 
   try {
     const result = (await connected.value.client.callTool({
@@ -83,9 +100,11 @@ async function attemptMcpToolCall(
         { toolId: tool.toolId, serverId: server.id, detail },
         "proxyToolCall upstream isError",
       );
-      return err(
-        new JacklineError("INTERNAL", `Upstream tool returned error: ${detail}`),
+      const e = new JacklineError(
+        "INTERNAL",
+        `Upstream tool returned error: ${detail}`,
       );
+      return err({ error: e, authRejected: authRejected(e) });
     }
 
     await touchServerHealth(server.id, "healthy");
@@ -106,7 +125,7 @@ async function attemptMcpToolCall(
       { err: cause, toolId: tool.toolId, serverId: server.id },
       "proxyToolCall failed",
     );
-    return err(jacklineErr);
+    return err({ error: jacklineErr, authRejected: authRejected(jacklineErr) });
   } finally {
     await connected.value.close();
   }
@@ -118,43 +137,18 @@ async function proxyMcpToolCall(
   server: UpstreamServerRow,
   toolName: string,
   args: Record<string, unknown>,
+  auth?: UpstreamAuthOptions,
 ): Promise<Result<CallToolResult, JacklineError>> {
-  const first = await attemptMcpToolCall(ctx, tool, server, toolName, args);
-  if (first.isOk()) return first;
-
-  // Credential resolution / refresh already produced a reconnect signal.
-  if (first.error instanceof UpstreamCredentialFailureError) {
-    return first;
-  }
-
-  if (
-    server.authMethod !== "oauth" ||
-    !isInvalidUpstreamTokenError(first.error.message)
-  ) {
-    return first;
-  }
-
-  ctx.log.info(
-    { serverId: server.id, toolId: tool.toolId },
-    "upstream MCP tool auth failed; force-refreshing OAuth and retrying call",
-  );
-
-  const retry = await attemptMcpToolCall(ctx, tool, server, toolName, args, {
-    forceRefresh: true,
+  return callWithAuthRetry({
+    attempt: (forceRefresh) =>
+      attemptMcpToolCall(ctx, tool, server, toolName, args, forceRefresh, auth),
+    expiredError: () => upstreamExpiredCredentialError(server),
+    onRetry: () =>
+      ctx.log.info(
+        { serverId: server.id, toolId: tool.toolId },
+        "upstream MCP tool auth failed; force-refreshing OAuth and retrying call",
+      ),
   });
-  if (retry.isOk()) return retry;
-
-  if (retry.error instanceof UpstreamCredentialFailureError) {
-    return retry;
-  }
-
-  // Refresh succeeded (or was a no-op) but Google/upstream still rejects —
-  // elicit My Access reconnect instead of leaving harnesses with a raw 401.
-  if (isInvalidUpstreamTokenError(retry.error.message)) {
-    return err(upstreamExpiredCredentialError(server));
-  }
-
-  return retry;
 }
 
 /**
@@ -162,10 +156,27 @@ async function proxyMcpToolCall(
  */
 export async function proxyToolCall(
   ctx: GatewayConnectionContext,
-  tool: Pick<AllowedMcpTool, "toolId" | "serverId" | "name">,
+  tool: Pick<AllowedMcpTool, "toolId" | "serverId" | "name" | "synthetic">,
   args: Record<string, unknown>,
 ): Promise<Result<CallToolResult, JacklineError>> {
   const { tenantId } = ctx;
+
+  if (tool.synthetic === "list_accounts") {
+    const byServer = await listUpstreamAccountsByServer(tenantId, ctx.connection.userId, [
+      tool.serverId,
+    ]);
+    const accounts = byServer.get(tool.serverId) ?? [];
+    return ok({
+      content: [
+        {
+          type: "text",
+          text: accounts.length
+            ? `Connected accounts: ${formatAccountList(accounts)}.`
+            : "No accounts are connected.",
+        },
+      ],
+    });
+  }
 
   const [row] = await db
     .select({
@@ -205,6 +216,14 @@ export async function proxyToolCall(
     status: row.serverStatus,
   };
 
+  const prepared = await prepareAccountCall(
+    tenantId,
+    ctx.connection.userId,
+    upstreamServer,
+    args,
+  );
+  if (prepared.isErr()) return err(prepared.error);
+
   if (row.kind === "api") {
     const binding = assertHttpBinding(ctx.log, row);
     if (binding.isErr()) return err(binding.error);
@@ -218,7 +237,8 @@ export async function proxyToolCall(
         httpMethod: binding.value.httpMethod,
         pathTemplate: binding.value.pathTemplate,
       },
-      args,
+      prepared.value.args,
+      prepared.value.auth,
     );
 
     if (result.isErr()) {
@@ -227,14 +247,86 @@ export async function proxyToolCall(
     }
 
     await touchServerHealth(row.serverId, "healthy");
-    return ok(result.value);
+    return ok(await finishAccountCall(result.value, prepared.value.account));
   }
 
   if (row.kind === "mcp") {
-    return proxyMcpToolCall(ctx, tool, upstreamServer, row.toolName, args);
+    const proxied = await proxyMcpToolCall(
+      ctx,
+      tool,
+      upstreamServer,
+      row.toolName,
+      prepared.value.args,
+      prepared.value.auth,
+    );
+    if (proxied.isErr()) return proxied;
+    return ok(await finishAccountCall(proxied.value, prepared.value.account));
   }
 
   return err(
     new BadRequestError(`Unsupported server kind "${row.kind as string}"`),
   );
+}
+
+async function prepareAccountCall(
+  tenantId: string,
+  userId: string,
+  server: UpstreamServerRow,
+  args: Record<string, unknown>,
+): Promise<
+  Result<
+    {
+      args: Record<string, unknown>;
+      auth: UpstreamAuthOptions | undefined;
+      account: UpstreamAccountRef | undefined;
+    },
+    JacklineError
+  >
+> {
+  const stripped = stripAccountArg(args);
+  if (server.authMethod !== "oauth" || server.credentialMode === "shared") {
+    return ok({ args: stripped.rest, auth: undefined, account: undefined });
+  }
+  const byServer = await listUpstreamAccountsByServer(tenantId, userId, [server.id]);
+  const accounts = byServer.get(server.id) ?? [];
+  if (accounts.length === 0) {
+    return ok({ args: stripped.rest, auth: undefined, account: undefined });
+  }
+  const resolved = resolveUpstreamAccount({
+    accounts,
+    requested: stripped.requested,
+  });
+  if (!resolved.ok) return err(new BadRequestError(resolved.message));
+  return ok({
+    args: stripped.rest,
+    auth: { accountId: resolved.account.id, accountSelection: "explicit" },
+    account: resolved.account,
+  });
+}
+
+async function finishAccountCall(
+  result: CallToolResult,
+  account: UpstreamAccountRef | undefined,
+): Promise<CallToolResult> {
+  if (!account) return result;
+  await touchUpstreamAccountUsed(account.id);
+  const annotated = annotateToolResultWithAccount(
+    {
+      content: result.content.flatMap((item) =>
+        item.type === "text" ? [{ type: "text" as const, text: item.text }] : [],
+      ),
+    },
+    account,
+  );
+  return {
+    ...result,
+    content: [
+      annotated.content[0]!,
+      ...result.content,
+    ],
+    _meta: {
+      ...(result._meta ?? {}),
+      ...annotated._meta,
+    },
+  };
 }

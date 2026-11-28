@@ -29,7 +29,7 @@ FROM deps AS api
 ENV NODE_ENV=production
 ENV API_HOST=0.0.0.0
 EXPOSE 8080
-HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=5 \
+HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=12 \
   CMD curl -fsS "http://127.0.0.1:${API_PORT:-8080}/health" || exit 1
 CMD ["pnpm", "--filter", "@jackline/api", "start"]
 
@@ -38,7 +38,7 @@ FROM deps AS gateway
 ENV NODE_ENV=production
 ENV GATEWAY_HOST=0.0.0.0
 EXPOSE 8081
-HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=5 \
+HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=12 \
   CMD curl -fsS "http://127.0.0.1:${GATEWAY_PORT:-8081}/health" || exit 1
 CMD ["pnpm", "--filter", "@jackline/gateway", "start"]
 
@@ -51,7 +51,7 @@ CMD ["pnpm", "db:migrate"]
 FROM deps AS web-build
 RUN pnpm --filter @jackline/web build
 
-FROM nginx:1.27-alpine AS web
+FROM nginx:1.31-alpine AS web
 COPY deploy/nginx/web.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-build /app/apps/web/dist /usr/share/nginx/html
 EXPOSE 80
@@ -62,7 +62,7 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
 FROM deps AS docs-build
 RUN pnpm --filter @jackline/docs build
 
-FROM nginx:1.27-alpine AS docs
+FROM nginx:1.31-alpine AS docs
 COPY deploy/nginx/docs.conf /etc/nginx/conf.d/default.conf
 COPY --from=docs-build /app/apps/docs/dist /usr/share/nginx/html
 EXPOSE 80
