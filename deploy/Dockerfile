@@ -12,7 +12,10 @@
 
 FROM node:26-bookworm-slim AS base
 WORKDIR /app
-RUN corepack enable \
+# Official Node 26 images no longer ship Corepack. Install it from npm,
+# then pin pnpm to the version in package.json "packageManager".
+RUN npm install -g corepack@latest \
+  && corepack enable \
   && corepack prepare pnpm@10.33.3 --activate \
   && apt-get update \
   && apt-get install -y --no-install-recommends curl ca-certificates \
