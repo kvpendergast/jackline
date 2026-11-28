@@ -26,6 +26,8 @@ const config: ZudokuConfig = {
         "/harness-reauth",
         "/authentication",
         "/mcp-oauth",
+        "/shared-oauth-apps",
+        "/multiple-accounts",
         "/a2a-agents",
       ],
     },
