@@ -49,7 +49,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: "26"
           # Release builds should not reuse install caches.
           cache: ""
           # setup-node >= 5 also auto-caches from package.json "packageManager"

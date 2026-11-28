@@ -57,7 +57,7 @@ Next: Prometheus metrics.
 
 ## Prerequisites
 
-- Node 22+
+- Node 26+
 - pnpm 10.16+ (supply-chain settings in `pnpm-workspace.yaml`: release age, trust policy, exotic subdeps)
 - Postgres 16+
 
