@@ -1,8 +1,9 @@
-import { and, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
 import type { Logger } from "pino";
-import { db, secrets, servers, type Server } from "@jackline/db";
+import { db, secrets, servers, upstreamAccounts, type Server } from "@jackline/db";
 import {
+  discoverMcpOAuthMetadata,
   JacklineError,
   NotFoundError,
   OAUTH_CLIENT_SECRET_KIND,
@@ -15,6 +16,7 @@ import {
   type ServerSource,
   type ServerStatus,
 } from "@jackline/shared";
+import { safeFetch } from "../../lib/http/safeFetch.js";
 import { fromDbWriteError } from "../../lib/db/fromDbWriteError.js";
 import {
   decodeCreatedAtIdCursor,
@@ -23,6 +25,7 @@ import {
   type PaginationQuery,
 } from "../../lib/http/pagination.js";
 
+import { assertOAuthAppInTenant } from "../oauthApps/credentials.js";
 import { syncToolsFromUpstream } from "./syncTools.js";
 
 export type CreateServerInput = {
@@ -37,7 +40,10 @@ export type CreateServerInput = {
   oauthAuthorizeUrl?: string | null | undefined;
   oauthTokenUrl?: string | null | undefined;
   oauthScopes?: string | null | undefined;
+  oauthRegistrationUrl?: string | null | undefined;
+  oauthResource?: string | null | undefined;
   oauthClientId?: string | null | undefined;
+  oauthAppId?: string | null | undefined;
   requiresApproval?: boolean | undefined;
 };
 
@@ -54,7 +60,10 @@ export type UpdateServerInput = {
   oauthAuthorizeUrl?: string | null | undefined;
   oauthTokenUrl?: string | null | undefined;
   oauthScopes?: string | null | undefined;
+  oauthRegistrationUrl?: string | null | undefined;
+  oauthResource?: string | null | undefined;
   oauthClientId?: string | null | undefined;
+  oauthAppId?: string | null | undefined;
   requiresApproval?: boolean | undefined;
 };
 
@@ -80,9 +89,31 @@ async function loadOauthClientSecretFlags(
   );
 }
 
+async function loadAccountCounts(
+  tenantId: string,
+  serverIds: string[],
+): Promise<Map<string, number>> {
+  if (serverIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      serverId: upstreamAccounts.serverId,
+      n: count(),
+    })
+    .from(upstreamAccounts)
+    .where(
+      and(
+        eq(upstreamAccounts.tenantId, tenantId),
+        inArray(upstreamAccounts.serverId, serverIds),
+      ),
+    )
+    .groupBy(upstreamAccounts.serverId);
+  return new Map(rows.map((row) => [row.serverId, Number(row.n)]));
+}
+
 function toPublicServer(
   row: Server,
   hasOauthClientSecret: boolean,
+  connectedAccountCount = 0,
 ): PublicServer {
   return {
     id: row.id,
@@ -99,13 +130,50 @@ function toPublicServer(
     oauthAuthorizeUrl: row.oauthAuthorizeUrl,
     oauthTokenUrl: row.oauthTokenUrl,
     oauthScopes: row.oauthScopes,
+    oauthRegistrationUrl: row.oauthRegistrationUrl,
+    oauthResource: row.oauthResource,
     oauthClientId: row.oauthClientId,
     hasOauthClientSecret,
+    oauthAppId: row.oauthAppId,
     requiresApproval: row.requiresApproval,
+    connectedAccountCount,
     tenantId: row.tenantId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+export type DiscoverOauthResult = {
+  resource: string | null;
+  authorizeUrl: string;
+  tokenUrl: string;
+  registrationUrl: string | null;
+  scopes: string | null;
+  issuer: string | null;
+};
+
+async function discoverOauth(
+  log: Logger,
+  baseUrl: string,
+): Promise<Result<DiscoverOauthResult, JacklineError>> {
+  let found;
+  try {
+    found = await discoverMcpOAuthMetadata(baseUrl, { fetch: safeFetch });
+  } catch (cause) {
+    if (cause instanceof JacklineError) return err(cause);
+    throw cause;
+  }
+  if (found.isErr()) return err(found.error);
+  const d = found.value;
+  log.info({ baseUrl, issuer: d.issuer }, "Server.services.discoverOauth");
+  return ok({
+    resource: d.resource ?? null,
+    authorizeUrl: d.authorizationEndpoint,
+    tokenUrl: d.tokenEndpoint,
+    registrationUrl: d.registrationEndpoint ?? null,
+    scopes: d.scopesSupported?.length ? d.scopesSupported.join(" ") : null,
+    issuer: d.issuer ?? null,
+  });
 }
 
 async function create(
@@ -113,6 +181,8 @@ async function create(
   tenantId: string,
   input: CreateServerInput,
 ): Promise<Result<PublicServer, JacklineError>> {
+  const appCheck = await assertOAuthAppInTenant(tenantId, input.oauthAppId);
+  if (appCheck.isErr()) return err(appCheck.error);
   try {
     const [row] = await db
       .insert(servers)
@@ -128,7 +198,10 @@ async function create(
         oauthAuthorizeUrl: input.oauthAuthorizeUrl ?? null,
         oauthTokenUrl: input.oauthTokenUrl ?? null,
         oauthScopes: input.oauthScopes ?? null,
+        oauthRegistrationUrl: input.oauthRegistrationUrl ?? null,
+        oauthResource: input.oauthResource ?? null,
         oauthClientId: input.oauthClientId ?? null,
+        oauthAppId: input.oauthAppId ?? null,
         tenantId,
       })
       .returning();
@@ -187,6 +260,10 @@ async function list(
     tenantId,
     page.items.map((r) => r.id),
   );
+  const accountCounts = await loadAccountCounts(
+    tenantId,
+    page.items.map((r) => r.id),
+  );
 
   log.debug(
     {
@@ -199,7 +276,7 @@ async function list(
 
   return ok({
     items: page.items.map((row) =>
-      toPublicServer(row, flags.has(row.id)),
+      toPublicServer(row, flags.has(row.id), accountCounts.get(row.id) ?? 0),
     ),
     nextCursor: page.nextCursor,
   });
@@ -221,8 +298,11 @@ async function get(
   }
 
   const flags = await loadOauthClientSecretFlags(tenantId, [serverId]);
+  const accountCounts = await loadAccountCounts(tenantId, [serverId]);
   log.debug({ serverId, tenantId }, "getServer");
-  return ok(toPublicServer(row, flags.has(serverId)));
+  return ok(
+    toPublicServer(row, flags.has(serverId), accountCounts.get(serverId) ?? 0),
+  );
 }
 
 async function update(
@@ -253,8 +333,19 @@ async function update(
     patch.oauthTokenUrl = input.oauthTokenUrl;
   }
   if (input.oauthScopes !== undefined) patch.oauthScopes = input.oauthScopes;
+  if (input.oauthRegistrationUrl !== undefined) {
+    patch.oauthRegistrationUrl = input.oauthRegistrationUrl;
+  }
+  if (input.oauthResource !== undefined) {
+    patch.oauthResource = input.oauthResource;
+  }
   if (input.oauthClientId !== undefined) {
     patch.oauthClientId = input.oauthClientId;
+  }
+  if (input.oauthAppId !== undefined) {
+    const appCheck = await assertOAuthAppInTenant(tenantId, input.oauthAppId);
+    if (appCheck.isErr()) return err(appCheck.error);
+    patch.oauthAppId = input.oauthAppId;
   }
   if (input.requiresApproval !== undefined) {
     patch.requiresApproval = input.requiresApproval;
@@ -272,8 +363,11 @@ async function update(
     }
 
     const flags = await loadOauthClientSecretFlags(tenantId, [serverId]);
+    const accountCounts = await loadAccountCounts(tenantId, [serverId]);
     log.info({ serverId, tenantId }, "server updated");
-    return ok(toPublicServer(row, flags.has(serverId)));
+    return ok(
+      toPublicServer(row, flags.has(serverId), accountCounts.get(serverId) ?? 0),
+    );
   } catch (cause) {
     return err(
       fromDbWriteError(cause, "A server with this name already exists"),
@@ -300,6 +394,7 @@ async function remove(
 }
 
 export const serverServices = {
+  discoverOauth,
   list,
   create,
   get,

@@ -34,6 +34,13 @@ export {
   type ResolvedUpstreamBearer,
   parseUpstreamOAuthSecret,
   resolveOAuthAccessToken,
+  resolveStoredOAuthAccessToken,
+  type OAuthSecretLock,
+  OAUTH_REFRESH_SKEW_MS,
+  OAuthTokenEndpointError,
+  OAuthRefreshTransientError,
+  classifyOAuthRefreshFailure,
+  type OAuthRefreshFailureClass,
   encodeOAuthSecretValue,
   upstreamSecretKind,
   OAUTH_CLIENT_SECRET_KIND,
@@ -47,11 +54,52 @@ export {
   discoverMcpOAuthMetadata,
   type PkcePair,
   type DiscoveredMcpOAuth,
+  type DiscoverFetch,
+  parseResourceMetadataFromWwwAuthenticate,
+  parseScopeFromWwwAuthenticate,
+  wellKnownWithPathInsertion,
+  authorizationServerMetadataUrls,
 } from "./upstream/oauth.js";
+export {
+  resolveServerOAuthClient,
+  applyOAuthClientOverride,
+  oauthAppSecretAad,
+  OAUTH_APP_SECRET_AAD_KIND,
+  type OAuthClientOverride,
+  type OAuthAppClientRef,
+  type ServerOAuthClientFields,
+  type ResolvedServerOAuthClient,
+} from "./upstream/oauthApps.js";
 export {
   formatMcpToolName,
   sanitizeMcpNameSegment,
 } from "./mcp/toolName.js";
+export {
+  UPSTREAM_ACCOUNT_ARG,
+  GOOGLE_USERINFO_URL,
+  normalizeAccountEmail,
+  isGoogleAuthorizeUrl,
+  googleAuthorizeExtraParams,
+  scopesWithOpenIdEmail,
+  decodeJwtPayload,
+  identityFromIdToken,
+  identityFromUserInfo,
+  chooseAccountLabel,
+  decideOAuthAccountWrite,
+  resolveUpstreamAccount,
+  formatAccountList,
+  stripAccountArg,
+  accountChoiceDescription,
+  injectAccountJsonSchema,
+  appendAccountDescription,
+  listAccountsToolName,
+  annotateToolResultWithAccount,
+  type UpstreamAccountRef,
+  type OAuthAccountMode,
+  type OAuthAccountIdentity,
+  type OAuthAccountDecision,
+  type AccountResolution,
+} from "./upstream/accounts.js";
 export {
   CONNECTOR_PRESETS,
   CONNECTOR_CATEGORIES,
@@ -64,6 +112,10 @@ export {
   type ConnectorPreset,
   type ConnectorCategory,
 } from "./connectors/catalog.js";
+export {
+  safeLoginReturnTo,
+  loginPathWithReturnTo,
+} from "./myAccess/safeReturnTo.js";
 export {
   myAccessReconnectUrl,
   formatUpstreamCredentialFailure,
