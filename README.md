@@ -52,7 +52,7 @@ Next: Prometheus metrics.
 - **API:** Hono + `@hono/zod-openapi`
 - **DB:** Drizzle + Postgres
 - **Auth:** Better Auth (identity only; Jackline owns tenants/memberships)
-- **Errors:** neverthrow in services; HTTP envelope at the API edge
+- **Errors:** neverthrow `Result` in services (DB calls included); handlers unwrap to the HTTP envelope and errors map to status codes once at the edge. Coding rules: [AGENTS.md](AGENTS.md)
 - **License:** MIT
 
 ## Prerequisites
