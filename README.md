@@ -106,7 +106,7 @@ Register redirect URI in Google Cloud Console:
 {BETTER_AUTH_URL}/api/auth/callback/google
 ```
 
-Per-tenant SSO (Settings → SSO) can set **Require SSO**, **Allowed email domains**, and **Auto-create users** to enforce tenant OIDC over platform Google.
+Per-tenant SSO (Settings → SSO) can set **Require SSO**, **Allowed email domains**, and **Auto-create users** to enforce tenant OIDC over platform Google. A tenant's SSO provider can create new users and sign in users it created, but it never links onto an existing Jackline account (one that signed up with a password, Google, or another tenant's SSO), whatever `email_verified` it asserts.
 
 Also: `deploy/docker-compose.yml` is the **generic Docker happy path** (Postgres + migrate + api + gateway + web + docs).
 
