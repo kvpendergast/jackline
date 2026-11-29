@@ -45,3 +45,23 @@ export function headersToCarrier(
 
   return carrier;
 }
+
+/**
+ * `fetch` that injects W3C trace context from the span active at call time
+ * (not at construction time), for SDK transports that accept a custom fetch
+ * such as the MCP StreamableHTTPClientTransport. Plain `fetch` when export is
+ * disabled.
+ */
+export function tracedFetch(otel: OtelConfig): typeof fetch {
+  if (!otel.exportEnabled) {
+    return fetch;
+  }
+
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    propagation.inject(context.active(), headers, {
+      set: (carrier, key, value) => carrier.set(key, value),
+    });
+    return fetch(input, { ...init, headers });
+  };
+}

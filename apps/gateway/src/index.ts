@@ -14,17 +14,20 @@ const configResult = loadConfig();
 if (configResult.isErr()) throw configResult.error;
 const config = configResult.value;
 
-const { serve } = await import("@hono/node-server");
+// Start OpenTelemetry before anything imports `pg` (via @jackline/db) so the
+// Postgres instrumentation can patch it.
 const { initObservability, shutdownObservability } = await import(
   "@jackline/observability"
 );
-const { initQuotas, shutdownQuotas } = await import("./lib/quotas.js");
 const { logger, otelConfig } = await import("./lib/observability.js");
 
 const initOtelResult = await initObservability(otelConfig);
 if (initOtelResult.isErr()) {
   throw initOtelResult.error;
 }
+
+const { serve } = await import("@hono/node-server");
+const { initQuotas, shutdownQuotas } = await import("./lib/quotas.js");
 
 await initQuotas(config.REDIS_URL);
 

@@ -14,7 +14,14 @@ import {
   type UpstreamAccountRef,
 } from "@jackline/shared";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import {
+  markSpanError,
+  setSpanAttributes,
+  SpanKind,
+  withSpan,
+} from "@jackline/observability";
 import type { GatewayConnectionContext } from "../auth/types.js";
+import { otelConfig } from "../observability.js";
 import type { AllowedMcpTool } from "../policy/listAllowedTools.js";
 import {
   assertHttpBinding,
@@ -25,6 +32,7 @@ import {
   connectUpstream,
   formatUpstreamError,
   upstreamExpiredCredentialError,
+  upstreamHost,
   type UpstreamAuthOptions,
   type UpstreamServerRow,
 } from "./upstreamClient.js";
@@ -62,6 +70,47 @@ function toolResultErrorText(result: CallToolResult): string {
  * upstream rejects as unauthorized is flagged `authRejected` for one retry.
  */
 async function attemptMcpToolCall(
+  ctx: GatewayConnectionContext,
+  tool: Pick<AllowedMcpTool, "toolId" | "serverId" | "name">,
+  server: UpstreamServerRow,
+  toolName: string,
+  args: Record<string, unknown>,
+  forceRefresh: boolean,
+  auth?: UpstreamAuthOptions,
+): Promise<Result<CallToolResult, UpstreamAttemptFailure>> {
+  return withSpan(otelConfig, {
+    name: "jackline.upstream.mcp.call",
+    tracerName: "jackline-gateway",
+    kind: SpanKind.CLIENT,
+    attributes: {
+      "jackline.server.id": server.id,
+      "jackline.upstream.kind": "mcp",
+      "jackline.upstream.tool_name": toolName,
+      "jackline.upstream.force_refresh": forceRefresh,
+      ...upstreamHost(server.baseUrl),
+    },
+    fn: async () => {
+      const attempt = await attemptMcpToolCallUntraced(
+        ctx,
+        tool,
+        server,
+        toolName,
+        args,
+        forceRefresh,
+        auth,
+      );
+      if (attempt.isErr()) {
+        setSpanAttributes({
+          "jackline.upstream.auth_rejected": attempt.error.authRejected,
+        });
+        markSpanError(attempt.error.error);
+      }
+      return attempt;
+    },
+  });
+}
+
+async function attemptMcpToolCallUntraced(
   ctx: GatewayConnectionContext,
   tool: Pick<AllowedMcpTool, "toolId" | "serverId" | "name">,
   server: UpstreamServerRow,

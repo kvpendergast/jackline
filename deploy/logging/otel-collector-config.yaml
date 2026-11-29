@@ -63,6 +63,18 @@ receivers:
         to: body.message
         if: 'body.msg != nil and body.message == nil'
         on_error: send_quiet
+        output: trace
+      # Pino lines carry the active span's trace_id / span_id (when tracing is
+      # on). Lifting them onto the log record lets the googlecloud exporter set
+      # LogEntry.trace / spanId, so Logs Explorer links each line to Cloud Trace.
+      - type: trace_parser
+        id: trace
+        if: 'body.trace_id != nil'
+        trace_id:
+          parse_from: body.trace_id
+        span_id:
+          parse_from: body.span_id
+        on_error: send_quiet
         output: cleanup
       - type: move
         id: text-body
