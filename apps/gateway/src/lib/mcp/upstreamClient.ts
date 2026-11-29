@@ -23,6 +23,13 @@ import {
   type OAuthSecretLock,
   type UpstreamCredentialFailureError,
 } from "@jackline/shared";
+import {
+  markSpanError,
+  SpanKind,
+  tracedFetch,
+  withSpan,
+} from "@jackline/observability";
+import { otelConfig } from "../observability.js";
 import { getSecretBox, secretAad } from "../secretBox.js";
 import { loadOAuthClientOverrideForServer } from "./oauthAppOverride.js";
 
@@ -464,7 +471,37 @@ export type ConnectedUpstream = {
   close: () => Promise<void>;
 };
 
+/** Host only: base URLs can carry credentials in userinfo or query. */
+export function upstreamHost(baseUrl: string): Record<string, string> {
+  try {
+    return { "server.address": new URL(baseUrl).hostname };
+  } catch {
+    return {};
+  }
+}
+
 async function openUpstream(
+  server: UpstreamServerRow,
+  headers: Record<string, string>,
+): Promise<Result<ConnectedUpstream, JacklineError>> {
+  return withSpan(otelConfig, {
+    name: "jackline.upstream.mcp.connect",
+    tracerName: "jackline-gateway",
+    kind: SpanKind.CLIENT,
+    attributes: {
+      "jackline.server.id": server.id,
+      "jackline.upstream.kind": "mcp",
+      ...upstreamHost(server.baseUrl),
+    },
+    fn: async () => {
+      const opened = await openUpstreamUntraced(server, headers);
+      if (opened.isErr()) markSpanError(opened.error);
+      return opened;
+    },
+  });
+}
+
+async function openUpstreamUntraced(
   server: UpstreamServerRow,
   headers: Record<string, string>,
 ): Promise<Result<ConnectedUpstream, JacklineError>> {
@@ -477,6 +514,9 @@ async function openUpstream(
 
   const transport = new StreamableHTTPClientTransport(baseUrl, {
     requestInit: { headers },
+    // Injects traceparent per request from the active span (connect, then
+    // the enclosing jackline.upstream.mcp.call for tools/call).
+    fetch: tracedFetch(otelConfig),
   });
   const client = new Client({ name: "jackline-gateway", version: "0.0.0" });
 
