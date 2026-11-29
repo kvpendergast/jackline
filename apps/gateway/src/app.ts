@@ -16,6 +16,11 @@ import {
   publicMcpUrl,
   RateLimitedError,
 } from "@jackline/shared";
+import {
+  recordSpanException,
+  setSpanAttributes,
+} from "@jackline/observability";
+import { writeAuditEvent } from "./lib/audit/writeAuditEvent.js";
 import { requireConnection } from "./lib/auth/requireConnection.js";
 import type { GatewayEnv } from "./lib/auth/types.js";
 import { createJacklineMcpServer } from "./lib/mcp/createJacklineMcpServer.js";
@@ -43,8 +48,10 @@ app.onError((err, c) => {
             : err.code === ErrorCode.BAD_REQUEST
               ? 400
               : 500;
+    if (status >= 500) recordSpanException(err);
     return c.json({ error: { code: err.code, message: err.message } }, status);
   }
+  recordSpanException(err);
   return c.json(
     { error: { code: ErrorCode.INTERNAL, message: "Internal error" } },
     500,
@@ -96,11 +103,42 @@ app.get("/.well-known/oauth-protected-resource/mcp", (c) => {
 app.use("/mcp", requireConnection);
 app.use("/mcp", async (c, next) => {
   const gatewayContext = c.get("gatewayContext");
-  await enforceQuota(c, getQuotaLimiter(), "gateway.mcp", [
-    `tenant:${gatewayContext.tenantId}`,
-    `connection:${gatewayContext.connection.id}`,
-    `ip:${clientIpFromHeaders((name) => c.req.header(name))}`,
-  ]);
+  const started = Date.now();
+  try {
+    await enforceQuota(c, getQuotaLimiter(), "gateway.mcp", [
+      `tenant:${gatewayContext.tenantId}`,
+      `connection:${gatewayContext.connection.id}`,
+      `ip:${clientIpFromHeaders((name) => c.req.header(name))}`,
+    ]);
+  } catch (cause) {
+    if (cause instanceof RateLimitedError) {
+      setSpanAttributes({
+        "jackline.quota.bucket": "gateway.mcp",
+        "jackline.tool.outcome": "deny",
+        "jackline.error_code": cause.code,
+      });
+      // Best-effort (never throws) so the 429 still goes out if the DB is slow
+      // or down; gives admins a trail of throttled connections.
+      await writeAuditEvent(gatewayContext.log, {
+        tenantId: gatewayContext.tenantId,
+        connectionId: gatewayContext.connection.id,
+        clientId: gatewayContext.connection.clientId,
+        userId: gatewayContext.connection.userId,
+        toolId: null,
+        toolName: "gateway.mcp",
+        serverId: null,
+        outcome: "deny",
+        reason: ErrorCode.RATE_LIMITED,
+        requestId: gatewayContext.requestId,
+        latencyMs: Date.now() - started,
+        responseBody: {
+          code: cause.code,
+          retryAfterSeconds: cause.retryAfterSeconds,
+        },
+      });
+    }
+    throw cause;
+  }
   await next();
 });
 

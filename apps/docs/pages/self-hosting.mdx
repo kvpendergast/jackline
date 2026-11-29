@@ -185,6 +185,21 @@ JACKLINE_PUBLIC_MCP_URL=https://jackline.example.com/mcp
 
 Certificates persist in the `caddy_data` volume.
 
+## Tracing (OpenTelemetry)
+
+Traces are optional and off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env.prod` (or `.env`) to any OTLP/HTTP receiver, such as an OpenTelemetry Collector, Jaeger, Grafana Tempo, or Honeycomb:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318   # /v1/traces is appended
+OTEL_TRACES_SAMPLER_ARG=0.1                              # sample 10% of new traces
+# OTEL_EXPORTER_OTLP_HEADERS=x-honeycomb-team=YOUR_KEY   # hosted backends
+# OTEL_RESOURCE_ATTRIBUTES=deployment.environment=prod
+```
+
+Each MCP `tools/call` becomes one trace. It covers the gateway request, auth, the policy check, a `jackline.tool.call` span with `jackline.tool.outcome` (`success` / `deny` / `error`), the upstream MCP or HTTP call, and the Postgres queries. Incoming W3C `traceparent` headers are continued and forwarded upstream. Spans carry IDs (tenant, connection, server, tool) and never tool arguments, results, tokens, or emails. When the variable is unset, nothing is exported and tracing costs nothing.
+
+The GCP VM recipe (`deploy/compose.otel.yml`) already runs a collector that forwards traces to Cloud Trace. See the [README](https://github.com/kvpendergast/jackline#tracing-opentelemetry) for the span reference.
+
 ## Local development (no Docker)
 
 ```bash

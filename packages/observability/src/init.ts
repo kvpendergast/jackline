@@ -1,5 +1,14 @@
-import { context, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
+import {
+  context,
+  propagation,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  type Attributes,
+  type Span,
+} from "@opentelemetry/api";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { PgInstrumentation } from "@opentelemetry/instrumentation-pg";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import {
@@ -52,6 +61,23 @@ export async function initObservability(
       sampler: new ParentBasedSampler({
         root: new TraceIdRatioBasedSampler(config.samplerRatio),
       }),
+      // Traces only. Without these the SDK auto-configures OTLP metric and log
+      // exporters from the OTEL_* env and posts to endpoints nobody listens on.
+      metricReaders: [],
+      logRecordProcessors: [],
+      // DB spans for every Postgres query (parameterised SQL text only, never
+      // bound values). requireParentSpan drops untraced background queries.
+      // HTTP server spans come from createHttpObservabilityMiddleware, and
+      // outbound fetch is traced by hand (see tracedFetch) so tool-argument
+      // query strings never land in span attributes.
+      instrumentations: [
+        new PgInstrumentation({
+          requireParentSpan: true,
+          enhancedDatabaseReporting: false,
+          // One span per query is enough; pool checkout spans are noise.
+          ignoreConnectSpans: true,
+        }),
+      ],
     });
 
     await sdk.start();
@@ -95,6 +121,7 @@ export async function withHttpServerSpan<T>(
     method: string;
     route: string;
     headers: Headers;
+    attributes?: Attributes;
     fn: () => Promise<T>;
   },
 ): Promise<T> {
@@ -110,32 +137,69 @@ export async function withHttpServerSpan<T>(
   return tracer.startActiveSpan(
     spanName,
     {
+      kind: SpanKind.SERVER,
       attributes: {
         "http.request.method": input.method,
         "url.path": input.route,
+        ...(input.attributes ?? {}),
       },
     },
     parentContext,
-    async (span) => {
-      try {
-        const result = await input.fn();
-        return result;
-      } catch (cause) {
-        if (cause instanceof Error) {
-          span.recordException(cause);
-          span.setStatus({
-            code: SpanStatusCode.ERROR,
-            message: cause.message,
-          });
-        } else {
-          span.setStatus({ code: SpanStatusCode.ERROR });
-        }
-        throw cause;
-      } finally {
-        span.end();
-      }
-    },
+    async (span) => runInSpan(span, input.fn),
   );
+}
+
+export type WithSpanInput<T> = {
+  name: string;
+  /** Instrumentation scope; defaults to "jackline". */
+  tracerName?: string;
+  kind?: SpanKind;
+  /** Never put secrets, tokens, emails or tool argument payloads here. */
+  attributes?: Attributes;
+  fn: () => Promise<T>;
+};
+
+/**
+ * Run `fn` inside an active child span. Thrown errors are recorded on the
+ * span (status ERROR) and re-thrown. When OTLP export is disabled this is a
+ * plain call with no tracer work.
+ */
+export async function withSpan<T>(
+  otel: OtelConfig,
+  input: WithSpanInput<T>,
+): Promise<T> {
+  if (!otel.exportEnabled) {
+    return input.fn();
+  }
+
+  const tracer = getTracer(input.tracerName ?? "jackline");
+  return tracer.startActiveSpan(
+    input.name,
+    {
+      kind: input.kind ?? SpanKind.INTERNAL,
+      ...(input.attributes ? { attributes: input.attributes } : {}),
+    },
+    async (span) => runInSpan(span, input.fn),
+  );
+}
+
+async function runInSpan<T>(span: Span, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (cause) {
+    if (cause instanceof Error) {
+      span.recordException(cause);
+      span.setStatus({
+        code: SpanStatusCode.ERROR,
+        message: cause.message,
+      });
+    } else {
+      span.setStatus({ code: SpanStatusCode.ERROR });
+    }
+    throw cause;
+  } finally {
+    span.end();
+  }
 }
 
 function headersToSpanCarrier(headers: Headers): Record<string, string> {

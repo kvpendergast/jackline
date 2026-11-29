@@ -7,6 +7,14 @@ import {
   type ToolHttpMethod,
 } from "@jackline/shared";
 import type { Logger } from "pino";
+import {
+  markSpanError,
+  setSpanAttributes,
+  SpanKind,
+  tracedFetch,
+  withSpan,
+} from "@jackline/observability";
+import { otelConfig } from "../observability.js";
 import type { GatewayConnectionContext } from "../auth/types.js";
 import {
   formatUpstreamError,
@@ -74,10 +82,47 @@ async function executeHttpUpstream(
   binding: { toolId: string; pathTemplate: string },
   serverId: string,
 ): Promise<Result<{ status: number; pretty: string }, JacklineError>> {
+  // No URL/path attributes: path params and the query string carry tool args.
+  return withSpan(otelConfig, {
+    name: "jackline.upstream.http.call",
+    tracerName: "jackline-gateway",
+    kind: SpanKind.CLIENT,
+    attributes: {
+      "jackline.server.id": serverId,
+      "jackline.upstream.kind": "api",
+      "http.request.method": method,
+      "server.address": url.hostname,
+    },
+    fn: async () => {
+      const result = await executeHttpUpstreamUntraced(
+        log,
+        url,
+        method,
+        headers,
+        body,
+        binding,
+        serverId,
+      );
+      if (result.isErr()) markSpanError(result.error);
+      return result;
+    },
+  });
+}
+
+async function executeHttpUpstreamUntraced(
+  log: Logger,
+  url: URL,
+  method: ToolHttpMethod,
+  headers: Record<string, string>,
+  body: string | undefined,
+  binding: { toolId: string; pathTemplate: string },
+  serverId: string,
+): Promise<Result<{ status: number; pretty: string }, JacklineError>> {
   try {
     const init: RequestInit = { method, headers };
     if (body !== undefined) init.body = body;
-    const res = await fetch(url, init);
+    const res = await tracedFetch(otelConfig)(url, init);
+    setSpanAttributes({ "http.response.status_code": res.status });
     const text = await res.text();
     const contentType = res.headers.get("content-type") ?? "";
     let pretty = text;

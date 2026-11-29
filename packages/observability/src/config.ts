@@ -40,6 +40,19 @@ function parseSamplerRatio(raw: string | undefined): Result<number, SetupError> 
   return ok(parsed);
 }
 
+/**
+ * The OTel spec treats OTEL_EXPORTER_OTLP_ENDPOINT as a base URL
+ * (`http://collector:4318`) and appends `/v1/traces`. Jackline historically
+ * expects the full traces URL. Accept both: a bare origin gets `/v1/traces`,
+ * anything with a path is used as-is.
+ */
+function tracesUrl(url: URL): string {
+  if (url.pathname === "" || url.pathname === "/") {
+    return `${url.origin}/v1/traces${url.search}`;
+  }
+  return url.toString();
+}
+
 /** Resolve OTEL export settings. Export is enabled only when an OTLP endpoint URL is set. */
 export function resolveOtelConfig(
   input: ResolveOtelConfigInput,
@@ -58,8 +71,9 @@ export function resolveOtelConfig(
     });
   }
 
+  let url: URL;
   try {
-    new URL(endpoint);
+    url = new URL(endpoint);
   } catch {
     return err(new SetupError("OTEL_EXPORTER_OTLP_ENDPOINT must be a valid URL"));
   }
@@ -67,7 +81,7 @@ export function resolveOtelConfig(
   return ok({
     exportEnabled: true,
     serviceName: input.serviceName,
-    otlpEndpoint: endpoint,
+    otlpEndpoint: tracesUrl(url),
     samplerRatio: samplerResult.value,
   });
 }
