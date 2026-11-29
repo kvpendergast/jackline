@@ -1,6 +1,10 @@
 # OpenTelemetry Collector (contrib) — GCP VM / Compose recipe.
 #
-# - filelog: Docker json-file stdout/stderr → Cloud Logging
+# - filelog: Docker json-file stdout/stderr → Cloud Logging. Pino JSON lands
+#   as jsonPayload, severity comes from pino's level, trace_id/span_id link to
+#   Cloud Trace, and labels.compose_service / labels.container_name identify
+#   the container (from the json-file `tag` / `labels` options in
+#   compose.prod.yml). The collector runs as uid 0 to read Docker's log dir.
 # - otlp: app traces (api/gateway) → Cloud Trace
 #
 # Self-host: swap `googlecloud` exporters for otlp/loki/jaeger/etc., or omit
@@ -21,10 +25,18 @@ receivers:
       - /var/lib/docker/containers/*/*-json.log
     start_at: end
     include_file_path: true
+    # Remember read offsets across collector restarts (extensions below).
+    storage: file_storage
     operators:
-      # Docker json-file line: {"log":"...","stream":"stdout","time":"..."}
+      # Docker json-file line:
+      #   {"log":"...","stream":"stdout","time":"...","attrs":{"tag":"…","com.docker.compose.service":"…"}}
       - type: json_parser
         id: parse-docker
+        # Use Docker's write time, not the collector's read time.
+        timestamp:
+          parse_from: attributes.time
+          layout_type: gotime
+          layout: '2006-01-02T15:04:05.999999999Z07:00'
         output: parse-app
       - type: json_parser
         id: parse-app
@@ -92,6 +104,41 @@ receivers:
         from: attributes.stream
         to: resource["io.stream"]
         on_error: send_quiet
+        output: compose-service
+      # Container identity → LogEntry labels (labels.compose_service="gateway",
+      # labels.container_name="jackline-gateway-1"). Lines from containers
+      # started without the json-file tag/labels options simply lack them.
+      - type: move
+        id: compose-service
+        if: 'attributes.attrs != nil and attributes.attrs["com.docker.compose.service"] != nil'
+        from: attributes.attrs["com.docker.compose.service"]
+        to: attributes.compose_service
+        on_error: send_quiet
+        output: container-name
+      - type: move
+        id: container-name
+        if: 'attributes.attrs != nil and attributes.attrs.tag != nil'
+        from: attributes.attrs.tag
+        to: attributes.container_name
+        on_error: send_quiet
+        output: drop-docker-fields-attrs
+      - type: remove
+        id: drop-docker-fields-attrs
+        if: 'attributes.attrs != nil'
+        field: attributes.attrs
+        on_error: send_quiet
+        output: drop-docker-time
+      - type: remove
+        id: drop-docker-time
+        if: 'attributes.time != nil'
+        field: attributes.time
+        on_error: send_quiet
+
+extensions:
+  # Checkpoints for filelog (Docker volume otelcol-storage in compose.otel.yml).
+  file_storage:
+    directory: /var/lib/otelcol/file_storage
+    create_directory: true
 
 processors:
   # GCE instance metadata -> monitored resource gce_instance. Without it the
@@ -116,6 +163,7 @@ exporters:
     # Project / credentials: GCE metadata + jackline-vm SA (ADC).
 
 service:
+  extensions: [file_storage]
   # Collector self-logs use the default (stderr). App JSON on Docker stdout is
   # scraped by filelog/docker and exported to Cloud Logging as log name jackline.
   pipelines:
