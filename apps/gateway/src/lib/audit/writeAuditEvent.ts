@@ -57,6 +57,9 @@ export async function writeAuditEvent(
       responseBody: truncateJson(input.responseBody ?? null),
     });
   } catch (cause) {
-    log.error({ err: cause, ...input }, "writeAuditEvent failed");
+    // Tool arguments and upstream responses can hold user data or tokens, so
+    // they are left out of the log line (the audit row is what failed).
+    const { requestArgs: _args, responseBody: _body, ...meta } = input;
+    log.error({ err: cause, ...meta }, "writeAuditEvent failed");
   }
 }

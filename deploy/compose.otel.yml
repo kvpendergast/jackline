@@ -11,17 +11,38 @@
 # Self-host: omit this overlay, or change exporters in
 # deploy/logging/otel-collector-config.yaml (Loki / OTLP / Jaeger / …).
 #
-# Requires the host Docker log directory and a GCE SA with logging.logWriter
-# (and cloudtrace.agent when exporting traces).
+# Requires the host Docker log directory (read as uid 0, all capabilities
+# dropped; see `user:` below) and a GCE SA with roles/logging.logWriter
+# (and roles/cloudtrace.agent for traces).
 
 services:
   otel-collector:
     image: ${JACKLINE_OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.128.0}
     command: ["--config=/etc/otelcol/config.yaml"]
+    # Docker writes /var/lib/docker/containers/<id>/ as root 0710 and the
+    # *-json.log files as root 0640. The contrib image's default non-root user
+    # (10001) cannot list or read them, so filelog silently matched nothing
+    # and no app logs ever reached Cloud Logging. Run as uid 0 but with every
+    # capability dropped: file access then relies on ordinary owner bits on
+    # read-only mounts (no DAC override), and no-new-privileges blocks setuid.
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./logging/otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      # filelog read offsets, so a collector restart resumes instead of
+      # skipping (start_at: end) or re-sending lines.
+      - otelcol-storage:/var/lib/otelcol
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+        tag: "{{.Name}}"
+        labels: "com.docker.compose.service"
     labels:
       # Set by deploy/scripts/remote-deploy.sh; changes force a recreate.
       dev.jackline.otel-config-sha: ${JACKLINE_OTEL_CONFIG_SHA:-unset}
@@ -30,3 +51,6 @@ services:
     # not on GCE — set GCP_PROJECT_ID in .env.prod.
     environment:
       GOOGLE_CLOUD_PROJECT: ${GCP_PROJECT_ID:-}
+
+volumes:
+  otelcol-storage:
