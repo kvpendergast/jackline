@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { genericOAuth } from "better-auth/plugins";
 import type { GenericOAuthConfig } from "better-auth/plugins/generic-oauth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -12,6 +12,11 @@ import {
   autoVerifyPasswordSignIn,
   isEmailVerificationBypassed,
 } from "./emailVerificationBypass.js";
+import {
+  decideTenantSsoAccountCreate,
+  emailsCreatedInRequest,
+  recordUserCreatedInRequest,
+} from "./tenantSsoLinkGuard.js";
 
 export type VerificationEmailSender = (input: {
   to: string;
@@ -218,9 +223,48 @@ function buildAuth(
     onAPIError: {
       errorURL: `${webOrigin}/login`,
     },
+    // Tenant SSO providers must never link onto an existing user: their IdP is
+    // tenant-admin controlled and can assert any verified email. Enforced at
+    // the account-row write so it covers implicit linking, linkSocial and
+    // ID-token sign-in alike (see tenantSsoLinkGuard.ts).
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (data, ctx) => {
+            recordUserCreatedInRequest(ctx, data.email);
+          },
+        },
+      },
+      account: {
+        create: {
+          before: async (data, ctx) => {
+            const target = ctx
+              ? await ctx.context.internalAdapter.findUserById(data.userId)
+              : null;
+            const decision = decideTenantSsoAccountCreate({
+              providerId: data.providerId,
+              targetUserEmail: target?.email ?? null,
+              emailsCreatedThisRequest: emailsCreatedInRequest(ctx),
+            });
+            if (decision.isErr()) {
+              ctx?.context.logger.warn("tenant SSO account link refused", {
+                providerId: data.providerId,
+                reason: decision.error.reason,
+              });
+              throw new APIError("FORBIDDEN", {
+                code: decision.error.code,
+                message: decision.error.message,
+              });
+            }
+          },
+        },
+      },
+    },
     account: {
       accountLinking: {
         enabled: true,
+        // Only the platform Google provider is trusted. Tenant SSO providers
+        // (`oidc-<tenantId>`) additionally can't link at all (databaseHooks).
         trustedProviders: ["google"],
         // Keep true: otherwise an attacker can register email+password
         // (unverified), wait for the real owner to sign in with Google, get

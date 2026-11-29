@@ -323,6 +323,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+      neverthrow:
+        specifier: ^8.2.0
+        version: 8.2.0
     devDependencies:
       tsx:
         specifier: ^4.23.15
