@@ -4,6 +4,7 @@ import {
   BadRequestError,
   JacklineError,
   UpstreamCredentialFailureError,
+  upstreamHttpStatusFromError,
   type ToolHttpMethod,
 } from "@jackline/shared";
 import type { Logger } from "pino";
@@ -21,6 +22,7 @@ import {
   isInvalidUpstreamTokenError,
   resolveUpstreamAuthHeaders,
   upstreamExpiredCredentialError,
+  upstreamTokenRejectedError,
   type UpstreamAuthOptions,
   type UpstreamServerRow,
 } from "./upstreamClient.js";
@@ -233,6 +235,7 @@ export async function proxyHttpToolCall(
   );
 
   let result = first;
+  let retriedWithFreshToken = false;
   if (
     first.isErr() &&
     !(first.error instanceof UpstreamCredentialFailureError) &&
@@ -257,6 +260,7 @@ export async function proxyHttpToolCall(
         ...headers,
         ...refreshed.value,
       };
+      retriedWithFreshToken = true;
       result = await executeHttpUpstream(
         log,
         url,
@@ -275,6 +279,17 @@ export async function proxyHttpToolCall(
       server.authMethod === "oauth" &&
       isInvalidUpstreamTokenError(result.error.message)
     ) {
+      if (retriedWithFreshToken) {
+        log.warn(
+          {
+            serverId: server.id,
+            toolId: binding.toolId,
+            upstreamStatus: upstreamHttpStatusFromError(result.error),
+          },
+          "upstream HTTP rejected a freshly refreshed token",
+        );
+        return err(upstreamTokenRejectedError(server, result.error));
+      }
       return err(upstreamExpiredCredentialError(server));
     }
     return err(result.error);

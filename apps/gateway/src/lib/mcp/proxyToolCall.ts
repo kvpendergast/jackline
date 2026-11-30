@@ -11,6 +11,8 @@ import {
   stripAccountArg,
   UpstreamCredentialFailureError,
   isInvalidUpstreamTokenError,
+  sanitizeUpstreamErrorDetail,
+  upstreamHttpStatusFromError,
   type UpstreamAccountRef,
 } from "@jackline/shared";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -27,12 +29,17 @@ import {
   assertHttpBinding,
   proxyHttpToolCall,
 } from "./proxyHttpToolCall.js";
-import { callWithAuthRetry, type UpstreamAttemptFailure } from "./authRetry.js";
+import {
+  callWithAuthRetry,
+  type AuthRetrySummary,
+  type UpstreamAttemptFailure,
+} from "./authRetry.js";
 import {
   connectUpstream,
   formatUpstreamError,
   upstreamExpiredCredentialError,
   upstreamHost,
+  upstreamTokenRejectedError,
   type UpstreamAuthOptions,
   type UpstreamServerRow,
 } from "./upstreamClient.js";
@@ -128,13 +135,49 @@ async function attemptMcpToolCallUntraced(
   );
   if (connected.isErr()) {
     await touchServerHealth(server.id, "unhealthy");
-    return err({ error: connected.error, authRejected: false });
+    return err({
+      error: connected.error,
+      authRejected: false,
+      upstreamStatus: upstreamHttpStatusFromError(connected.error),
+    });
   }
 
+  const usedAuth = connected.value.auth;
+  const attemptNo = forceRefresh ? 2 : 1;
   const authRejected = (e: JacklineError) =>
     server.authMethod === "oauth" &&
     !(e instanceof UpstreamCredentialFailureError) &&
     isInvalidUpstreamTokenError(e.message);
+  const failure = async (
+    e: JacklineError,
+    status: number | null,
+  ): Promise<UpstreamAttemptFailure> => {
+    const rejected = authRejected(e);
+    if (rejected) {
+      ctx.log.warn(
+        {
+          serverId: server.id,
+          toolId: tool.toolId,
+          connectionId: ctx.connection.id,
+          attempt: attemptNo,
+          forceRefresh,
+          upstreamStatus: status,
+          secretId: usedAuth?.secretId ?? null,
+          upstreamAccountId: usedAuth?.upstreamAccountId ?? null,
+          requestedAccountId: auth?.accountId ?? null,
+          refreshed: usedAuth?.refreshed ?? null,
+        },
+        "proxyToolCall upstream rejected bearer",
+      );
+      // TEMPORARY (upstream-auth-diagnostics): no-op unless the debug flag is on.
+      await connected.value.inspectToken({
+        phase: "call",
+        attempt: attemptNo,
+        connectionId: ctx.connection.id,
+      });
+    }
+    return { error: e, authRejected: rejected, upstreamStatus: status, auth: usedAuth };
+  };
 
   try {
     const result = (await connected.value.client.callTool({
@@ -146,14 +189,18 @@ async function attemptMcpToolCallUntraced(
       await touchServerHealth(server.id, "unhealthy");
       const detail = toolResultErrorText(result);
       ctx.log.warn(
-        { toolId: tool.toolId, serverId: server.id, detail },
+        {
+          toolId: tool.toolId,
+          serverId: server.id,
+          detail: sanitizeUpstreamErrorDetail(detail),
+        },
         "proxyToolCall upstream isError",
       );
       const e = new JacklineError(
         "INTERNAL",
         `Upstream tool returned error: ${detail}`,
       );
-      return err({ error: e, authRejected: authRejected(e) });
+      return err(await failure(e, upstreamHttpStatusFromError(detail)));
     }
 
     await touchServerHealth(server.id, "healthy");
@@ -174,7 +221,7 @@ async function attemptMcpToolCallUntraced(
       { err: cause, toolId: tool.toolId, serverId: server.id },
       "proxyToolCall failed",
     );
-    return err({ error: jacklineErr, authRejected: authRejected(jacklineErr) });
+    return err(await failure(jacklineErr, upstreamHttpStatusFromError(cause)));
   } finally {
     await connected.value.close();
   }
@@ -192,11 +239,28 @@ async function proxyMcpToolCall(
     attempt: (forceRefresh) =>
       attemptMcpToolCall(ctx, tool, server, toolName, args, forceRefresh, auth),
     expiredError: () => upstreamExpiredCredentialError(server),
+    rejectedAfterRefresh: (retry) =>
+      upstreamTokenRejectedError(server, retry.error),
     onRetry: () =>
       ctx.log.info(
         { serverId: server.id, toolId: tool.toolId },
         "upstream MCP tool auth failed; force-refreshing OAuth and retrying call",
       ),
+    onSummary: (summary: AuthRetrySummary) => {
+      const fields = {
+        serverId: server.id,
+        toolId: tool.toolId,
+        connectionId: ctx.connection.id,
+        requestedAccountId: auth?.accountId ?? null,
+        outcome: summary.outcome,
+        attempts: summary.attempts,
+      };
+      if (summary.outcome === "ok") {
+        ctx.log.info(fields, "proxyToolCall auth retry succeeded");
+      } else if (summary.outcome !== "error" || summary.attempts.length > 1) {
+        ctx.log.warn(fields, "proxyToolCall auth retry failed");
+      }
+    },
   });
 }
 

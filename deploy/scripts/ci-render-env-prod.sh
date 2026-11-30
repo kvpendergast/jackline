@@ -46,6 +46,13 @@ SMTP_PORT_SM="$(read_secret smtpPort)"
 SMTP_USER_SM="$(read_secret smtpUser)"
 SMTP_PASS_SM="$(read_secret smtpPass)"
 EMAIL_FROM_SM="$(read_secret emailFrom)"
+# TEMPORARY (upstream-auth-diagnostics): Google tokeninfo debug logging in the
+# gateway. Enable by creating ${PREFIX}debugUpstreamTokeninfo with value "true";
+# delete the secret (or set "false") and redeploy to turn it off.
+DEBUG_TOKENINFO_SM="$(read_secret debugUpstreamTokeninfo | tr -d '\r\n[:space:]')"
+if [[ "${DEBUG_TOKENINFO_SM}" != "true" ]]; then
+  DEBUG_TOKENINFO_SM="false"
+fi
 
 if [[ -z "${MASTER_KEY}" || -z "${AUTH_SECRET}" ]]; then
   echo "error: missing required Secret Manager secrets ${PREFIX}jacklineMasterKey and/or ${PREFIX}betterAuthSecret" >&2
@@ -120,6 +127,7 @@ API_HOST=0.0.0.0
 API_PORT=8080
 GATEWAY_HOST=0.0.0.0
 GATEWAY_PORT=8081
+JACKLINE_DEBUG_UPSTREAM_TOKENINFO=${DEBUG_TOKENINFO_SM}
 # Local OTEL Collector (compose.otel.yml) — traces; logs ship via filelog.
 OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318/v1/traces
 GCP_PROJECT_ID=${GCP_PROJECT_ID}

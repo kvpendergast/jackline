@@ -68,3 +68,69 @@ describe("callWithAuthRetry", () => {
     assert.equal(r.error, transient);
   });
 });
+
+describe("callWithAuthRetry: rejected after a successful refresh", () => {
+  const auth = (refreshed: boolean) => ({
+    secretId: "secret-1",
+    upstreamAccountId: "account-1",
+    refreshed,
+  });
+  const fresh = new JacklineError("FORBIDDEN", "upstream rejected a fresh token");
+
+  it("reports the upstream rejection, not expiry, when the retry carried a new token", async () => {
+    let summary: import("./authRetry.js").AuthRetrySummary | undefined;
+    const r = await callWithAuthRetry({
+      attempt: async (f) =>
+        err({ ...rejected(), upstreamStatus: 401, auth: auth(f) }),
+      expiredError: expired,
+      rejectedAfterRefresh: (retry) => {
+        assert.equal(retry.upstreamStatus, 401);
+        return fresh;
+      },
+      onSummary: (s) => (summary = s),
+    });
+    assert.ok(r.isErr());
+    assert.equal(r.error, fresh);
+    assert.equal(summary?.outcome, "rejected_after_refresh");
+    assert.deepEqual(
+      summary?.attempts.map((a) => [a.attempt, a.forceRefresh, a.refreshed, a.secretId]),
+      [
+        [1, false, false, "secret-1"],
+        [2, true, true, "secret-1"],
+      ],
+    );
+  });
+
+  it("keeps the reconnect error when no new token was minted", async () => {
+    let summary: import("./authRetry.js").AuthRetrySummary | undefined;
+    const r = await callWithAuthRetry({
+      attempt: async () => err({ ...rejected(), auth: auth(false) }),
+      expiredError: expired,
+      rejectedAfterRefresh: () => fresh,
+      onSummary: (s) => (summary = s),
+    });
+    assert.ok(r.isErr());
+    assert.equal(r.error.message, "expired: reconnect");
+    assert.equal(summary?.outcome, "reauth");
+  });
+
+  it("keeps the reconnect error when the attempt does not say which token it used", async () => {
+    const r = await callWithAuthRetry({
+      attempt: async () => err(rejected()),
+      expiredError: expired,
+      rejectedAfterRefresh: () => fresh,
+    });
+    assert.ok(r.isErr());
+    assert.equal(r.error.message, "expired: reconnect");
+  });
+
+  it("does not emit a summary for a first-try success", async () => {
+    let called = false;
+    await callWithAuthRetry({
+      attempt: async () => ok("v"),
+      expiredError: expired,
+      onSummary: () => (called = true),
+    });
+    assert.equal(called, false);
+  });
+});

@@ -117,6 +117,14 @@ export {
   loginPathWithReturnTo,
 } from "./myAccess/safeReturnTo.js";
 export {
+  sanitizeUpstreamErrorDetail,
+  upstreamHttpStatusFromError,
+  classifyUpstreamAuthFailure,
+  UpstreamTokenRejectedError,
+  UPSTREAM_ERROR_PREVIEW_MAX,
+  type UpstreamAuthFailureClass,
+} from "./upstream/authFailure.js";
+export {
   myAccessReconnectUrl,
   formatUpstreamCredentialFailure,
   isPersonalUpstreamCredentialFailure,
