@@ -1,0 +1,11 @@
+---
+description: Jackline testing conventions
+globs: "**/*.test.ts,packages/integration-tests/**"
+alwaysApply: false
+---
+Follow AGENTS.md §10.
+
+- `node:test` via tsx; `describe`/`it` + `node:assert/strict`.
+- Unit tests next to the code, no Postgres; integration tests in `packages/integration-tests/src/*.integration.test.ts` using `src/helpers`.
+- Any authz change needs a member-vs-admin test (plus cross-tenant for tenant data).
+- Bug fixes include a test that fails before the fix. Fixtures use `example.com` addresses.

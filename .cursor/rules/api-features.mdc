@@ -1,0 +1,12 @@
+---
+description: Jackline API vertical-slice rules (route/handler/service/resource/index)
+globs: apps/api/src/features/**/*.ts
+alwaysApply: false
+---
+Follow AGENTS.md §2–§3, §5–§6.
+
+- One feature = `features/<name>/{route,handler,service,resource,index}.ts`, registered in `apps/api/src/registry.ts` (public / tenant / root).
+- `handler.ts`: validated input → one service call → `okEnvelope`. No `@jackline/db`, no business logic.
+- `route.ts`: zod `z.strictObject` schemas + an explicit role choice (`requireAdmin`, `requireFullAdmin`, or member + service ownership check).
+- Services take the actor and enforce tenant → team → ownership; every query filters `tenantId`.
+- Other features only via their `index.ts`; shared logic goes to `packages/*` or `apps/api/src/lib/`.

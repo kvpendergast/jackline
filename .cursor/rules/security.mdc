@@ -1,0 +1,13 @@
+---
+description: Jackline security rules — tenancy, authz, secrets, outbound fetch, logging
+globs: apps/api/src/**/*.ts,apps/gateway/src/**/*.ts,packages/auth/src/**/*.ts,packages/crypto/src/**/*.ts,packages/shared/src/**/*.ts,deploy/**
+alwaysApply: false
+---
+Follow AGENTS.md §6–§9 and §13.
+
+- Every tenant query filters `tenantId`; routes declare their role; services enforce ownership. Login/refresh never clears revoked or quarantined state.
+- Secrets: `getSecretBox()` + AAD for every kind; never decrypt into logs, errors, spans or responses.
+- Tokens: prefixed, SHA-256 hashed, constant-time compared.
+- User-supplied URLs only through the SSRF guard (`safeFetch`, shared guard planned); tool-built URLs stay on the base URL.
+- Logs and spans: ids only — no tokens, payloads, emails or full URLs.
+- No secrets or personal emails in code, tests or docs; use `example.com`.
