@@ -35,7 +35,9 @@ import {
   type PublicConnection,
   type PublicConnectionDetail,
   type PublicConnectionToolOverride,
+  type PublicEffectiveTool,
   type PublicGatewayCredential,
+  type UpstreamCredentialStatus,
 } from "@jackline/shared";
 import {
   resolveTeamFilter,
@@ -50,6 +52,8 @@ import {
   type PaginationQuery,
 } from "../../lib/http/pagination.js";
 import { getSecretBox, secretAad } from "../../lib/secrets/secretBox.js";
+import { MyAccess } from "../myAccess/index.js";
+import { listEffectiveTools as resolveEffectiveTools } from "./effectiveTools.js";
 
 export type CreateConnectionInput = {
   clientId: string;
@@ -446,20 +450,18 @@ async function get(
   actor: ActorAuthz,
   connectionId: string,
 ): Promise<Result<PublicConnectionDetail, JacklineError>> {
-  const teamResult = resolveTeamFilter(actor);
-  if (teamResult.isErr()) return err(teamResult.error);
-
-  const rowResult = await assertConnectionInTeamScope(
-    tenantId,
-    connectionId,
-    teamResult.value,
-  );
+  const rowResult = await requireScopedConnection(tenantId, actor, connectionId);
   if (rowResult.isErr()) return err(rowResult.error);
 
   log.debug({ connectionId, tenantId }, "Connection.services.get");
   return ok(await toDetail(tenantId, rowResult.value));
 }
 
+/**
+ * Status is the admin kill switch (quarantine/disable), so only admins may
+ * change it — including on their own connections' subjects. Members keep
+ * read access to their own connection but cannot re-enable it.
+ */
 async function update(
   log: Logger,
   tenantId: string,
@@ -467,15 +469,14 @@ async function update(
   connectionId: string,
   input: UpdateConnectionInput,
 ): Promise<Result<PublicConnectionDetail, JacklineError>> {
-  const teamResult = resolveTeamFilter(actor);
-  if (teamResult.isErr()) return err(teamResult.error);
-
-  const scoped = await assertConnectionInTeamScope(
-    tenantId,
-    connectionId,
-    teamResult.value,
-  );
+  const scoped = await requireScopedConnection(tenantId, actor, connectionId);
   if (scoped.isErr()) return err(scoped.error);
+
+  if (input.status !== undefined && !isAdminRole(actor.role)) {
+    return err(
+      new ForbiddenError("Only admins can change a connection's status"),
+    );
+  }
 
   const patch: Partial<typeof connections.$inferInsert> & { updatedAt: Date } =
     {
@@ -500,21 +501,27 @@ async function update(
   return ok(await toDetail(tenantId, row));
 }
 
+/**
+ * Members may delete their own connection only while it is active: deleting a
+ * quarantined/disabled connection and recreating it would clear the admin's
+ * kill switch.
+ */
 async function remove(
   log: Logger,
   tenantId: string,
   actor: ActorAuthz,
   connectionId: string,
 ): Promise<Result<PublicConnection, JacklineError>> {
-  const teamResult = resolveTeamFilter(actor);
-  if (teamResult.isErr()) return err(teamResult.error);
-
-  const scoped = await assertConnectionInTeamScope(
-    tenantId,
-    connectionId,
-    teamResult.value,
-  );
+  const scoped = await requireScopedConnection(tenantId, actor, connectionId);
   if (scoped.isErr()) return err(scoped.error);
+
+  if (!isAdminRole(actor.role) && scoped.value.status !== "active") {
+    return err(
+      new ForbiddenError(
+        "This connection was paused by an admin; ask an admin to remove it",
+      ),
+    );
+  }
 
   const [row] = await db
     .delete(connections)
@@ -531,6 +538,36 @@ async function remove(
   return ok(toPublicConnection(row));
 }
 
+async function listEffectiveTools(
+  log: Logger,
+  tenantId: string,
+  actor: ActorAuthz,
+  connectionId: string,
+): Promise<Result<{ items: PublicEffectiveTool[] }, JacklineError>> {
+  const scoped = await requireScopedConnection(tenantId, actor, connectionId);
+  if (scoped.isErr()) return err(scoped.error);
+
+  const result = await resolveEffectiveTools(log, tenantId, connectionId);
+  if (result.isErr()) return err(result.error);
+  return ok({ items: result.value });
+}
+
+async function listUpstreamCredentials(
+  log: Logger,
+  tenantId: string,
+  actor: ActorAuthz,
+  connectionId: string,
+): Promise<Result<{ items: UpstreamCredentialStatus[] }, JacklineError>> {
+  const scoped = await requireScopedConnection(tenantId, actor, connectionId);
+  if (scoped.isErr()) return err(scoped.error);
+
+  return MyAccess.services.listUpstreamCredentialsForSubject(
+    log,
+    tenantId,
+    scoped.value.userId,
+  );
+}
+
 async function requireScopedConnection(
   tenantId: string,
   actor: ActorAuthz,
@@ -545,7 +582,8 @@ async function requireScopedConnection(
   }
 
   if (!isAdminRole(actor.role)) {
-    return err(new ForbiddenError("You can only access your own connections"));
+    // Same error as a missing row so members can't probe other users' ids.
+    return err(new NotFoundError("Connection not found"));
   }
 
   const teamResult = resolveTeamFilter(actor);
@@ -1154,6 +1192,8 @@ export const connectionServices = {
   list,
   create,
   get,
+  listEffectiveTools,
+  listUpstreamCredentials,
   update,
   delete: remove,
   attachRole,

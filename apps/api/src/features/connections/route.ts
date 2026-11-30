@@ -247,7 +247,8 @@ const update = createRoute({
   method: "patch",
   path: "/connections/{id}",
   tags: ["Connections"],
-  summary: "Update connection status",
+  summary: "Update connection status (admin only)",
+  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,

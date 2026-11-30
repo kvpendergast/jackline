@@ -12,7 +12,7 @@
     "start": "tsx src/index.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test src/lib/mcp/authRetry.test.ts",
+    "test": "tsx --test src/lib/mcp/authRetry.test.ts src/lib/audit/auditPayload.test.ts",
     "lint": "echo \"lint later\""
   },
   "devDependencies": {

@@ -304,7 +304,7 @@ export function ConnectionDetailPage() {
           description={`${client?.name ?? detail.clientId} × ${subject?.email ?? detail.userId} — gateway auth and effective policy for this pair.`}
           actions={
             <>
-              {detail.status !== "active" ? (
+              {isAdmin && detail.status !== "active" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -313,7 +313,7 @@ export function ConnectionDetailPage() {
                   Enable
                 </Button>
               ) : null}
-              {detail.status !== "quarantined" ? (
+              {isAdmin && detail.status !== "quarantined" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -322,7 +322,7 @@ export function ConnectionDetailPage() {
                   Quarantine
                 </Button>
               ) : null}
-              {detail.status !== "disabled" ? (
+              {isAdmin && detail.status !== "disabled" ? (
                 <Button
                   variant="outline"
                   disabled={busy}

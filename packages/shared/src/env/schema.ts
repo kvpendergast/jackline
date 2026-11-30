@@ -78,6 +78,16 @@ export const EnvSchema = z.object({
   SMTP_PASS: z.string().min(1).optional(),
   EMAIL_FROM: z.string().min(1).optional(),
   /**
+   * Store raw MCP tool-call arguments and upstream results on audit rows.
+   * Off by default: rows keep metadata only (tool, outcome, error code,
+   * latency, payload sizes). Turn on only for debugging; payloads can hold
+   * user data (email bodies, documents) and are visible to tenant admins.
+   */
+  JACKLINE_AUDIT_CAPTURE_PAYLOADS: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  /**
    * Optional Redis URL for shared rate-limit counters across API/gateway replicas.
    * When unset, quotas use in-process memory (single-node).
    */
