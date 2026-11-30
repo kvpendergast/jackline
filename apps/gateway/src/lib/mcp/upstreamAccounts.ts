@@ -56,3 +56,21 @@ export async function touchUpstreamAccountUsed(accountId: string): Promise<void>
     // best-effort
   }
 }
+
+/**
+ * Stored email of one upstream account (tenant-scoped). Used only by the
+ * temporary tokeninfo diagnostic to compute an email-matches boolean.
+ */
+export async function loadUpstreamAccountEmail(
+  tenantId: string,
+  accountId: string,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ externalEmail: upstreamAccounts.externalEmail })
+    .from(upstreamAccounts)
+    .where(
+      and(eq(upstreamAccounts.id, accountId), eq(upstreamAccounts.tenantId, tenantId)),
+    )
+    .limit(1);
+  return row?.externalEmail ?? null;
+}

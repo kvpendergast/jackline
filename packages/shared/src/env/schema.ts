@@ -78,6 +78,16 @@ export const EnvSchema = z.object({
   SMTP_PASS: z.string().min(1).optional(),
   EMAIL_FROM: z.string().min(1).optional(),
   /**
+   * TEMPORARY diagnostic (remove once the Google upstream 401 is explained):
+   * when "true", the gateway asks Google's tokeninfo endpoint about a Google
+   * upstream token that was rejected and logs its client id, scopes and expiry
+   * (never the token or the email). Off by default.
+   */
+  JACKLINE_DEBUG_UPSTREAM_TOKENINFO: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  /**
    * Optional Redis URL for shared rate-limit counters across API/gateway replicas.
    * When unset, quotas use in-process memory (single-node).
    */
