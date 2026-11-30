@@ -20,7 +20,8 @@
     "@jackline/db": "workspace:*",
     "@jackline/shared": "workspace:*",
     "better-auth": "^1.7.28",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "neverthrow": "^8.2.0"
   },
   "devDependencies": {
     "tsx": "^4.23.15"

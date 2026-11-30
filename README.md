@@ -106,7 +106,7 @@ Register redirect URI in Google Cloud Console:
 {BETTER_AUTH_URL}/api/auth/callback/google
 ```
 
-Per-tenant SSO (Settings → SSO) can set **Require SSO**, **Allowed email domains**, and **Auto-create users** to enforce tenant OIDC over platform Google.
+Per-tenant SSO (Settings → SSO) can set **Require SSO**, **Allowed email domains**, and **Auto-create users** to enforce tenant OIDC over platform Google. A tenant's SSO provider can create new users and sign in users it created, but it never links onto an existing Jackline account (one that signed up with a password, Google, or another tenant's SSO), whatever `email_verified` it asserts.
 
 Also: `deploy/docker-compose.yml` is the **generic Docker happy path** (Postgres + migrate + api + gateway + web + docs).
 
@@ -514,7 +514,7 @@ Stable log fields operators can ship to Loki/ELK/CloudWatch and alert on: `servi
 
 Error logs include a Honeycomb-style `err` object (`type`, `message`, `stack`) and a top-level `stack_trace` field for Google Cloud Logging / Error Reporting. In Logs Explorer: `jsonPayload.stack_trace:*` or `jsonPayload.err.stack:*`. Errors also carry `serviceContext.service` so Error Reporting groups them per service. On the GCP VM recipe the OpenTelemetry Collector (`deploy/logging/otel-collector-config.yaml`) maps Pino's numeric `level` to Cloud Logging severity, copies `msg` to `message` for the Logs Explorer summary line, and tags entries with the `gce_instance` resource so Error Reporting picks them up.
 
-Request-complete lines are emitted for every call. Secrets, cookies, and `Authorization` values are never logged.
+Request-complete lines are emitted for every call. Secrets, cookies, and `Authorization` values are never logged. As a backstop, pino redacts credential-shaped keys (`authorization`, `cookie`, `token`, `access_token`, `refresh_token`, `password`, `client_secret`, `apiKey`, …; see `LOG_REDACT_PATHS` in `packages/observability/src/logger.ts`). On the GCP VM recipe every container's logs land in Cloud Logging under log name `jackline`, with `labels.compose_service` identifying the container. See [`deploy/pulumi/README.md`](deploy/pulumi/README.md#logs-cloud-logging) for queries.
 
 **Alerting (self-hosted)**
 

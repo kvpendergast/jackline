@@ -19,6 +19,8 @@ function oauthErrorMessage(code: string, description?: string | null): string {
   switch (code) {
     case "account_not_linked":
       return "This Google email matches an existing password account that is not verified yet. Sign in with email and password first — we will send a verification link — then try Google again.";
+    case "sso_account_not_linked":
+      return "Single sign-on could not be used for this account. Sign in the way you did before, or ask your organization admin for help.";
     case "unable_to_create_user":
       return "Could not create your account from Google. Try again or use email and password.";
     case "unable_to_create_session":

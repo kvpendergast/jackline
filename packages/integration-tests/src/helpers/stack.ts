@@ -129,6 +129,10 @@ async function startManagedStack(): Promise<IntegrationStack> {
     JACKLINE_PUBLIC_MCP_URL: `http://127.0.0.1:${gatewayPort}/mcp`,
     JACKLINE_INTERNAL_MCP_URL: `http://127.0.0.1:${gatewayPort}/mcp`,
     EMAIL_CONNECTOR: "console",
+    // Every suite shares one client IP; the default api.auth budget (30/min)
+    // throttles auth-heavy suites like SSO linking. Rate-limit behaviour is
+    // covered separately by quotaStack with tight limits.
+    JACKLINE_RL_API_AUTH_LIMIT: "1000",
     // Integration CIMD tests serve metadata over local HTTPS with a self-signed cert.
     NODE_TLS_REJECT_UNAUTHORIZED: "0",
   };
