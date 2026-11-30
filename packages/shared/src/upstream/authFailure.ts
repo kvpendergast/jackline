@@ -34,7 +34,8 @@ export function sanitizeUpstreamErrorDetail(
   text: string,
   max = UPSTREAM_ERROR_PREVIEW_MAX,
 ): string {
-  let out = text;
+  // Bound regex work on untrusted input before any pattern runs.
+  let out = text.slice(0, 4_000);
   for (const [pattern, replacement] of REDACTIONS) {
     out = out.replace(pattern, replacement);
   }
@@ -53,19 +54,20 @@ export function upstreamHttpStatusFromError(cause: unknown): number | null {
     const code = (cause as { code: unknown }).code;
     if (typeof code === "number" && code >= 400 && code <= 599) return code;
   }
-  const message =
+  const message = (
     cause instanceof Error
       ? cause.message
       : typeof cause === "string"
         ? cause
-        : "";
+        : ""
+  ).slice(0, 4_000);
   if (!message) return null;
   const jsonCode = /"code"\s*:\s*(4\d\d|5\d\d)\b/.exec(message);
   if (jsonCode) return Number(jsonCode[1]);
   if (/\bUNAUTHENTICATED\b|invalid authentication credentials|invalid_token/i.test(message)) {
     return 401;
   }
-  if (/\bPERMISSION_DENIED\b|insufficient[_ a-z]*scopes?|insufficient(_| )permission/i.test(message)) {
+  if (/\bPERMISSION_DENIED\b|insufficient(?:_| )(?:authentication )?scopes?|insufficient(?:_| )permissions?|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(message)) {
     return 403;
   }
   const bare = /(?:^|[\s:(→])(401|403)\b/.exec(message);
@@ -87,10 +89,11 @@ export function classifyUpstreamAuthFailure(input: {
 }): UpstreamAuthFailureClass | null {
   if (input.status === 401) return "unauthenticated";
   if (input.status === 403) return "forbidden";
-  if (/invalid_token|invalid authentication credentials|expected oauth|unauthenticated/i.test(input.message)) {
+  const message = input.message.slice(0, 4_000);
+  if (/invalid_token|invalid authentication credentials|expected oauth|unauthenticated/i.test(message)) {
     return "unauthenticated";
   }
-  if (/permission_denied|insufficient[_ a-z]*scopes?|insufficient(_| )permission|forbidden/i.test(input.message)) {
+  if (/permission_denied|insufficient(?:_| )(?:authentication )?scopes?|insufficient(?:_| )permissions?|ACCESS_TOKEN_SCOPE_INSUFFICIENT|forbidden/i.test(message)) {
     return "forbidden";
   }
   return null;
