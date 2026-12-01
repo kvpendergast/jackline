@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   AcceptInviteBodySchema,
   CreateInviteBodySchema,
@@ -57,9 +58,10 @@ const ScimRotateSchema = successEnvelopeSchema(
   "ScimRotateResponse",
 );
 
-const getSso = createRoute({
+const getSso = defineRoute({
   method: "get",
   path: "/settings/sso",
+  permission: "sso:manage",
   tags: ["Settings"],
   summary: "Get SSO / SCIM settings for the tenant",
   middleware: [requireFullAdmin] as const,
@@ -73,9 +75,10 @@ const getSso = createRoute({
   },
 });
 
-const updateSso = createRoute({
+const updateSso = defineRoute({
   method: "patch",
   path: "/settings/sso",
+  permission: "sso:manage",
   tags: ["Settings"],
   summary: "Update SSO / SCIM settings",
   middleware: [requireFullAdmin] as const,
@@ -95,9 +98,10 @@ const updateSso = createRoute({
   },
 });
 
-const rotateScim = createRoute({
+const rotateScim = defineRoute({
   method: "post",
   path: "/settings/scim/token",
+  permission: "scim:manage",
   tags: ["Settings"],
   summary: "Rotate SCIM bearer token (shown once)",
   middleware: [requireFullAdmin] as const,
@@ -111,9 +115,10 @@ const rotateScim = createRoute({
   },
 });
 
-const listInvites = createRoute({
+const listInvites = defineRoute({
   method: "get",
   path: "/settings/invites",
+  permission: "invites:read",
   tags: ["Settings"],
   summary: "List pending invites",
   middleware: [requireAdmin] as const,
@@ -127,9 +132,10 @@ const listInvites = createRoute({
   },
 });
 
-const createInvite = createRoute({
+const createInvite = defineRoute({
   method: "post",
   path: "/settings/invites",
+  permission: "invites:create",
   tags: ["Settings"],
   summary: "Create an invite (token returned once)",
   middleware: [requireAdmin] as const,
@@ -149,9 +155,10 @@ const createInvite = createRoute({
   },
 });
 
-const listAdmins = createRoute({
+const listAdmins = defineRoute({
   method: "get",
   path: "/settings/admins",
+  permission: "members:read",
   tags: ["Settings"],
   summary: "List tenant memberships",
   middleware: [requireAdmin] as const,
@@ -165,9 +172,10 @@ const listAdmins = createRoute({
   },
 });
 
-const acceptInvite = createRoute({
+const acceptInvite = defineRoute({
   method: "post",
   path: "/invites/accept",
+  selfService: "Signed-in user accepts an invite addressed to them; no tenant membership yet",
   tags: ["Invites"],
   summary: "Accept an invite for the signed-in user",
   request: {
@@ -184,9 +192,10 @@ const acceptInvite = createRoute({
   },
 });
 
-const listLoginProviders = createRoute({
+const listLoginProviders = defineRoute({
   method: "get",
   path: "/sso/providers",
+  public: "Login screen lists enabled SSO providers before sign-in",
   tags: ["Settings"],
   summary: "List enabled SSO providers for the login screen",
   responses: {

@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   StartOauthBodySchema,
   StartOauthResultSchema,
@@ -15,9 +16,10 @@ const StartOauthResponseSchema = successEnvelopeSchema(
   "StartOauthResponse",
 );
 
-const start = createRoute({
+const start = defineRoute({
   method: "post",
   path: "/oauth/start",
+  selfService: "Starts upstream OAuth Connect for the caller's own account",
   tags: ["OAuth"],
   summary: "Start upstream OAuth Connect for a server (returns authorize URL)",
   request: {

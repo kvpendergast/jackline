@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   AuditOutcomeSchema,
   cursorPageSchema,
@@ -51,9 +52,10 @@ const AuditEventListResponseSchema = successEnvelopeSchema(
   "AuditEventListResponse",
 );
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/audit-events",
+  permission: "audit_events:read",
   tags: ["Audit"],
   summary: "List gateway audit events for the active tenant",
   request: {
@@ -71,9 +73,10 @@ const list = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/audit-events/{id}",
+  permission: "audit_events:read",
   tags: ["Audit"],
   summary: "Get an audit event",
   request: {

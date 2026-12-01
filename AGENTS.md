@@ -17,7 +17,8 @@ Rules for humans and coding agents (Cursor, cloud agents). Short on purpose: rea
 | `packages/db` | Drizzle schema + migrations (Postgres) |
 | `packages/auth` | Better Auth setup, token hashing |
 | `packages/crypto` | `SecretBox` (AES-256-GCM), constant-time compare |
-| `packages/policy` | Tool permission evaluation |
+| `packages/policy` | Tool permission evaluation (gateway: which tools a connection may call) |
+| `packages/authz` | Org-role permission catalog and pure `authorize` / `scopeFilter` / `canAssignRole` (control plane: who may do what) |
 | `packages/quotas` | Rate limits (memory / Redis) |
 | `packages/observability` | Logger, OTel tracing (`withSpan`, `tracedFetch`) |
 | `packages/integration-tests` | Black-box suite: spawns api + gateway against Postgres |
@@ -31,7 +32,7 @@ Each feature is one folder: `apps/api/src/features/<name>/`
 
 | File | Owns |
 | --- | --- |
-| `route.ts` | `createRoute(...)` definitions: path, method, zod schemas, role middleware, OpenAPI docs |
+| `route.ts` | `defineRoute(...)` definitions: path, method, **access declaration**, zod schemas, role middleware, OpenAPI docs |
 | `handler.ts` | `RouteHandler`s: read validated input → call **one** service → envelope |
 | `service.ts` | `<name>Services` object: business logic **and** all DB access; returns `Result` |
 | `resource.ts` | `export const Feature = { routes, services } as const` |
@@ -65,7 +66,8 @@ Each feature is one folder: `apps/api/src/features/<name>/`
 
 ## 6. Authorization and tenancy
 
-- Every tenant route declares its role in `route.ts`: none (any member, then ownership in the service), `requireAdmin`, or `requireFullAdmin`. Pick deliberately; "any member" means the service MUST enforce self-ownership.
+- **Every route declares its access** with `defineRoute` (MUST; it won't compile otherwise): exactly one of `permission: "<resource>:<action>"` from `@jackline/authz`, `selfService: "<reason>"` (any signed-in caller acting on their own account), or `public: "<reason>"` (no session; tenant routes can't be public). Routes mounted outside `defineRoute` in `app.ts` (Better Auth, SCIM, OAuth AS, A2A) are declared in `apps/api/src/rawRoutes.ts`. `authz.registry.test.ts` fails on any undeclared route and snapshots route → access in `authz-routes.snapshot.txt`; update it with `UPDATE_AUTHZ_SNAPSHOT=1 pnpm --filter @jackline/api test` and review the diff like a security change.
+- Rollout in progress: declared permissions currently run in **shadow mode** (log `authz.shadow.wouldDeny`, never deny). Until enforcement lands, also keep the route's role middleware (`requireAdmin` / `requireFullAdmin`) and the service ownership checks; "any member" still means the service MUST enforce self-ownership.
 - Service functions that act for a user take the actor (`ActorAuthz { userId, role, team }`) and enforce, in order: **tenant** (row belongs to `tenantId`), **team** (delegated admins are team-scoped), **ownership** (members only touch their own rows). Use the shared helpers (`resolveTeamFilter`, `requireScopedConnection`-style ownership checks); don't re-implement them.
 - **Every query on a tenant table filters `tenantId`**, including joins (match `tenantId` on both sides) and updates/deletes.
 - Revoked/quarantined/disabled state is only cleared by an admin action, never as a side effect of login or token refresh.

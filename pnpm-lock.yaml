@@ -54,6 +54,9 @@ importers:
       '@jackline/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@jackline/authz':
+        specifier: workspace:*
+        version: link:../../packages/authz
       '@jackline/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto
@@ -323,6 +326,19 @@ importers:
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+      neverthrow:
+        specifier: ^8.2.0
+        version: 8.2.0
+    devDependencies:
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
+  packages/authz:
+    dependencies:
+      '@jackline/shared':
+        specifier: workspace:*
+        version: link:../shared
       neverthrow:
         specifier: ^8.2.0
         version: 8.2.0

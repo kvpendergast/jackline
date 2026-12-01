@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   cursorPageSchema,
   PublicUserSchema,
@@ -49,9 +50,10 @@ const UserListResponseSchema = successEnvelopeSchema(
 
 const userNotFound = notFoundError("User not found in this tenant");
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/users",
+  permission: "members:read",
   tags: ["Users"],
   summary: "List users who are members of the active tenant",
   request: {
@@ -69,9 +71,10 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/users",
+  permission: "members:create_service",
   tags: ["Users"],
   summary: "Create a service user and add them to the tenant",
   description:
@@ -95,9 +98,10 @@ const create = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/users/{id}",
+  permission: "members:read",
   tags: ["Users"],
   summary: "Get a tenant member by user id",
   request: {

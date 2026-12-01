@@ -1,4 +1,4 @@
-import { createRoute } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   AuthCompleteBodySchema,
   AuthCompleteResultSchema,
@@ -10,9 +10,10 @@ const AuthCompleteResponseSchema = successEnvelopeSchema(
   "AuthCompleteResponse",
 );
 
-const complete = createRoute({
+const complete = defineRoute({
   method: "post",
   path: "/auth/complete",
+  selfService: "Post-login routing for the signed-in session; runs before a tenant is selected",
   tags: ["Auth"],
   summary: "Resolve post-login/signup routing (SSO enforcement, domain join)",
   request: {

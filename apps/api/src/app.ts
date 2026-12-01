@@ -40,6 +40,8 @@ import {
   ipQuotaMiddleware,
   tenantQuotaMiddleware,
 } from "./lib/request/quotaMiddleware.js";
+import { routeKey } from "./lib/authz/routeAccess.js";
+import { shadowAuthz } from "./lib/authz/shadowAuthz.js";
 
 const configResult = getConfig();
 if (configResult.isErr()) throw configResult.error;
@@ -190,8 +192,24 @@ const tenantV1 = createJacklineApp();
 tenantV1.use("*", tenantContextMiddleware);
 tenantV1.use("*", tenantQuotaMiddleware());
 for (const feature of tenantV1Features) {
-  for (const { route, handler } of feature.routes) {
-    tenantV1.openapi(route, handler);
+  for (const { route, handler, access } of feature.routes) {
+    // Rollout step 1: declared permissions run in shadow (log-only) mode
+    // ahead of the route's existing guards; nothing new is denied.
+    const existing = route.middleware
+      ? Array.isArray(route.middleware)
+        ? route.middleware
+        : [route.middleware]
+      : [];
+    tenantV1.openapi(
+      {
+        ...route,
+        middleware: [
+          shadowAuthz(routeKey(route.method, `/api/v1${route.path}`), access),
+          ...existing,
+        ],
+      },
+      handler,
+    );
   }
 }
 v1.route("/", tenantV1);

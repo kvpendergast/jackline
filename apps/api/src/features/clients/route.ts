@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   ClientKindSchema,
   ClientRegistrationTypeSchema,
@@ -77,9 +78,10 @@ const RotateCredentialsBodySchema = z
 
 const clientNotFound = notFoundError("Client not found");
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/clients",
+  permission: "clients:read",
   tags: ["Clients"],
   summary: "List clients for the active tenant",
   request: {
@@ -97,9 +99,10 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/clients",
+  permission: "clients:create",
   tags: ["Clients"],
   summary: "Create a client (members: own interactive; admins: any)",
   request: {
@@ -120,9 +123,10 @@ const create = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/clients/{id}",
+  permission: "clients:read",
   tags: ["Clients"],
   summary: "Get a client by id",
   request: {
@@ -141,9 +145,10 @@ const get = createRoute({
   },
 });
 
-const update = createRoute({
+const update = defineRoute({
   method: "patch",
   path: "/clients/{id}",
+  permission: "clients:update",
   tags: ["Clients"],
   summary: "Update a client you manage",
   request: {
@@ -166,9 +171,10 @@ const update = createRoute({
   },
 });
 
-const remove = createRoute({
+const remove = defineRoute({
   method: "delete",
   path: "/clients/{id}",
+  permission: "clients:delete",
   tags: ["Clients"],
   summary: "Delete a client you manage",
   request: {
@@ -187,9 +193,10 @@ const remove = createRoute({
   },
 });
 
-const rotateCredentials = createRoute({
+const rotateCredentials = defineRoute({
   method: "post",
   path: "/clients/{id}/credentials",
+  permission: "clients:manage_credentials",
   tags: ["Clients"],
   summary: "Mint or rotate OAuth2 client credentials",
   description:
@@ -215,9 +222,10 @@ const rotateCredentials = createRoute({
   },
 });
 
-const revokeCredentials = createRoute({
+const revokeCredentials = defineRoute({
   method: "delete",
   path: "/clients/{id}/credentials",
+  permission: "clients:manage_credentials",
   tags: ["Clients"],
   summary: "Revoke OAuth2 client credentials",
   description:
