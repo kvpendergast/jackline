@@ -10,7 +10,7 @@ import {
 describe("loginProviderCookie", () => {
   const secret = "test-secret-for-login-provider-cookie";
 
-  it("round-trips a signed provider id", () => {
+  it("round-trips a signed provider slug", () => {
     const signed = signLoginProvider("google", secret);
     assert.equal(verifyLoginProvider(signed, secret), "google");
     assert.equal(verifyLoginProvider("tampered", secret), null);

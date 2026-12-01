@@ -7,8 +7,11 @@ import {
   buildOAuthAuthorizeUrl,
   createOAuthState,
   createPkcePair,
+  escapeHtml,
   exchangeAuthorizationCode,
 } from "@jackline/shared";
+
+export { escapeHtml };
 
 const execFileAsync = promisify(execFile);
 
@@ -20,16 +23,6 @@ export type BrowserOAuthResult = {
   clientId: string;
   clientSecret?: string;
 };
-
-/** Escape text interpolated into OAuth callback HTML pages. */
-export function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
 
 function sendHtmlPage(
   res: ServerResponse,

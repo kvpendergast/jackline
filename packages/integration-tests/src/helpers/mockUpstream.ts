@@ -88,10 +88,10 @@ export async function startMockUpstreamMcp(toolName = "echo"): Promise<MockUpstr
         await mcp.close().catch(() => undefined);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      console.error("mock upstream request failed:", err);
       res.statusCode = 500;
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ error: message }));
+      res.end(JSON.stringify({ error: "internal error" }));
     }
   });
 

@@ -74,6 +74,8 @@ export {
   formatMcpToolName,
   sanitizeMcpNameSegment,
 } from "./mcp/toolName.js";
+
+export { escapeHtml } from "./html/escapeHtml.js";
 export {
   UPSTREAM_ACCOUNT_ARG,
   GOOGLE_USERINFO_URL,
