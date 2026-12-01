@@ -111,6 +111,9 @@ Each feature is one folder: `apps/api/src/features/<name>/`
 
 - Small, focused PRs off `main`; one concern each. Describe the change and a test plan.
 - Tests included; CI green (typecheck, unit, integration, build, betterleaks) before merge. Merging to `main` deploys prod.
+- Every PR MUST have one of these labels: `type: feature`, `type: fix`, `type: security`, `type: chore`, `type: docs`. CI fails without one. Dependabot PRs are exempt. Add `skip-release-notes` to omit a PR from the generated changelog.
+- PR titles become the GitHub release-note lines after each successful prod deploy. Write a title that reads clearly in the changelog. Security PR titles describe the improvement, not how to exploit it.
+- After a successful prod deploy, CI creates a GitHub Release tagged `prod-YYYY-MM-DD-<shortsha>`. The date is America/Chicago (CT), not UTC. Notes are generated from merged PRs since the previous prod release (see `.github/release.yml`).
 - No secrets, `.env` files, production values, or personal email addresses anywhere: code, tests, docs, fixtures, prompts. Examples use `example.com` (`you@example.com`, `jackline.example.com`).
 - Commit with your GitHub noreply address.
 

@@ -1,0 +1,30 @@
+# Changelog categories for `gh release create --generate-notes`
+# and the GitHub "Generate release notes" button. PRs are grouped by
+# type:* label (see AGENTS.md §13). Dependabot PRs use the dependencies
+# label and land under Dependencies.
+changelog:
+  exclude:
+    labels:
+      - skip-release-notes
+  categories:
+    - title: Features
+      labels:
+        - type: feature
+    - title: Fixes
+      labels:
+        - type: fix
+    - title: Security
+      labels:
+        - type: security
+    - title: Docs
+      labels:
+        - type: docs
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Maintenance
+      labels:
+        - type: chore
+    - title: Other
+      labels:
+        - "*"
