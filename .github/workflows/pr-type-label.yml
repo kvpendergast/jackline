@@ -1,0 +1,64 @@
+# Require a type:* label so generated GitHub release notes can group the PR.
+# Dependabot PRs auto-pass: they already have the `dependencies` label used
+# by .github/release.yml. Auto-labeling them as type: chore would need
+# pull-requests: write; this workflow stays at pull-requests: read.
+name: PR type label
+
+on:
+  pull_request:
+    types: [opened, labeled, unlabeled, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: pr-type-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Require type label
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Check for a type label
+        env:
+          ACTOR: ${{ github.event.pull_request.user.login }}
+          LABEL_CSV: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          set -euo pipefail
+          if [ "${ACTOR}" = "dependabot[bot]" ]; then
+            echo "Dependabot PR — type label not required"
+            exit 0
+          fi
+          found=""
+          remainder="${LABEL_CSV}"
+          while [ -n "${remainder}" ]; do
+            case "${remainder}" in
+              *,*)
+                label="${remainder%%,*}"
+                remainder="${remainder#*,}"
+                ;;
+              *)
+                label="${remainder}"
+                remainder=""
+                ;;
+            esac
+            # trim surrounding whitespace
+            label="${label#"${label%%[![:space:]]*}"}"
+            label="${label%"${label##*[![:space:]]}"}"
+            case "${label}" in
+              "type: feature"|"type: fix"|"type: security"|"type: chore"|"type: docs")
+                found="${label}"
+                break
+                ;;
+            esac
+          done
+          if [ -n "${found}" ]; then
+            echo "Found required label: ${found}"
+            exit 0
+          fi
+          echo "::error::Add one of these labels: type: feature, type: fix, type: security, type: chore, type: docs"
+          exit 1
