@@ -9,22 +9,22 @@ changelog:
   categories:
     - title: Features
       labels:
-        - type: feature
+        - "type: feature"
     - title: Fixes
       labels:
-        - type: fix
+        - "type: fix"
     - title: Security
       labels:
-        - type: security
+        - "type: security"
     - title: Docs
       labels:
-        - type: docs
+        - "type: docs"
     - title: Dependencies
       labels:
         - dependencies
     - title: Maintenance
       labels:
-        - type: chore
+        - "type: chore"
     - title: Other
       labels:
         - "*"
