@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   CreateOAuthAppBodySchema,
   CreateOAuthAppFromServerBodySchema,
@@ -45,9 +46,10 @@ const OAuthAppListResponseSchema = successEnvelopeSchema(
 
 const appNotFound = notFoundError("OAuth app not found");
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/oauth-apps",
+  permission: "oauth_apps:read",
   tags: ["OAuth apps"],
   summary: "List shared OAuth apps for the active tenant (secrets are never returned)",
   request: { headers: TenantIdHeaderSchema },
@@ -60,9 +62,10 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/oauth-apps",
+  permission: "oauth_apps:manage",
   tags: ["OAuth apps"],
   summary: "Create a shared OAuth app (client secret is write-only)",
   middleware: [requireFullAdmin] as const,
@@ -86,9 +89,10 @@ const create = createRoute({
   },
 });
 
-const createFromServer = createRoute({
+const createFromServer = defineRoute({
   method: "post",
   path: "/oauth-apps/from-server",
+  permission: "oauth_apps:manage",
   tags: ["OAuth apps"],
   summary:
     "Save a server's own OAuth client id + secret as a shared app and link the server to it",
@@ -114,9 +118,10 @@ const createFromServer = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/oauth-apps/{id}",
+  permission: "oauth_apps:read",
   tags: ["OAuth apps"],
   summary: "Get a shared OAuth app by id",
   request: { headers: TenantIdHeaderSchema, params: OAuthAppIdParamSchema },
@@ -130,9 +135,10 @@ const get = createRoute({
   },
 });
 
-const update = createRoute({
+const update = defineRoute({
   method: "patch",
   path: "/oauth-apps/{id}",
+  permission: "oauth_apps:manage",
   tags: ["OAuth apps"],
   summary:
     "Update a shared OAuth app; pass clientSecret to rotate it for every linked server",
@@ -159,9 +165,10 @@ const update = createRoute({
   },
 });
 
-const remove = createRoute({
+const remove = defineRoute({
   method: "delete",
   path: "/oauth-apps/{id}",
+  permission: "oauth_apps:manage",
   tags: ["OAuth apps"],
   summary:
     "Delete a shared OAuth app (refused while servers use it unless detach=true)",

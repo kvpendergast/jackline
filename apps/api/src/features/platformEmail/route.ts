@@ -1,4 +1,4 @@
-import { createRoute } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   PublicEmailDeliveryStatusSchema,
   PublicPlatformEmailSettingsSchema,
@@ -19,9 +19,10 @@ const EmailDeliveryStatusResponseSchema = successEnvelopeSchema(
   "EmailDeliveryStatusResponse",
 );
 
-const getStatus = createRoute({
+const getStatus = defineRoute({
   method: "get",
   path: "/platform/email/status",
+  public: "Login/signup screens need email readiness before sign-in; no secrets",
   tags: ["Platform"],
   summary: "Public outbound email readiness (no secrets)",
   responses: {
@@ -34,9 +35,10 @@ const getStatus = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/platform/email",
+  permission: "platform_email:manage",
   tags: ["Platform"],
   summary: "Get platform-wide outbound email connector settings",
   middleware: [requireFullAdmin] as const,
@@ -52,9 +54,10 @@ const get = createRoute({
   },
 });
 
-const update = createRoute({
+const update = defineRoute({
   method: "patch",
   path: "/platform/email",
+  permission: "platform_email:manage",
   tags: ["Platform"],
   summary: "Update platform-wide outbound email connector settings",
   middleware: [requireFullAdmin] as const,

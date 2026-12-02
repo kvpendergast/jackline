@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   cursorPageSchema,
   PublicSecretSchema,
@@ -76,9 +77,10 @@ const SecretValueResponseSchema = successEnvelopeSchema(
 
 const secretNotFound = notFoundError("Secret not found");
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/secrets",
+  permission: "secrets:read",
   tags: ["Secrets"],
   summary: "List secret metadata for the active tenant",
   request: {
@@ -96,9 +98,10 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/secrets",
+  permission: "secrets:manage",
   tags: ["Secrets"],
   summary: "Create and encrypt a secret",
   middleware: [requireFullAdmin] as const,
@@ -120,9 +123,10 @@ const create = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/secrets/{id}",
+  permission: "secrets:read",
   tags: ["Secrets"],
   summary: "Get secret metadata by id",
   request: {
@@ -141,9 +145,10 @@ const get = createRoute({
   },
 });
 
-const reveal = createRoute({
+const reveal = defineRoute({
   method: "get",
   path: "/secrets/{id}/value",
+  permission: "secrets:reveal",
   tags: ["Secrets"],
   summary: "Decrypt and return a secret value",
   middleware: [requireFullAdmin] as const,
@@ -163,9 +168,10 @@ const reveal = createRoute({
   },
 });
 
-const update = createRoute({
+const update = defineRoute({
   method: "patch",
   path: "/secrets/{id}",
+  permission: "secrets:manage",
   tags: ["Secrets"],
   summary: "Update secret metadata and/or rotate value",
   middleware: [requireFullAdmin] as const,
@@ -189,9 +195,10 @@ const update = createRoute({
   },
 });
 
-const remove = createRoute({
+const remove = defineRoute({
   method: "delete",
   path: "/secrets/{id}",
+  permission: "secrets:manage",
   tags: ["Secrets"],
   summary: "Delete a secret",
   middleware: [requireFullAdmin] as const,

@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   cursorPageSchema,
   PublicRoleDetailSchema,
@@ -82,9 +83,10 @@ const RoleListResponseSchema = successEnvelopeSchema(
 
 const roleNotFound = notFoundError("Role not found");
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/roles",
+  permission: "tool_roles:read",
   tags: ["Roles"],
   summary: "List roles for the active tenant",
   request: {
@@ -102,9 +104,10 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/roles",
+  permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Create a role",
   middleware: [requireFullAdmin] as const,
@@ -126,9 +129,10 @@ const create = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/roles/{id}",
+  permission: "tool_roles:read",
   tags: ["Roles"],
   summary: "Get a role by id (includes toolIds)",
   request: {
@@ -147,9 +151,10 @@ const get = createRoute({
   },
 });
 
-const update = createRoute({
+const update = defineRoute({
   method: "patch",
   path: "/roles/{id}",
+  permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Update a role",
   middleware: [requireFullAdmin] as const,
@@ -173,9 +178,10 @@ const update = createRoute({
   },
 });
 
-const remove = createRoute({
+const remove = defineRoute({
   method: "delete",
   path: "/roles/{id}",
+  permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Delete a role",
   middleware: [requireFullAdmin] as const,
@@ -195,9 +201,10 @@ const remove = createRoute({
   },
 });
 
-const attachTool = createRoute({
+const attachTool = defineRoute({
   method: "post",
   path: "/roles/{id}/tools",
+  permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Attach a tool to a role",
   middleware: [requireFullAdmin] as const,
@@ -221,9 +228,10 @@ const attachTool = createRoute({
   },
 });
 
-const setTools = createRoute({
+const setTools = defineRoute({
   method: "put",
   path: "/roles/{id}/tools",
+  permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Replace the tools attached to a role",
   middleware: [requireFullAdmin] as const,
@@ -247,9 +255,10 @@ const setTools = createRoute({
   },
 });
 
-const detachTool = createRoute({
+const detachTool = defineRoute({
   method: "delete",
   path: "/roles/{id}/tools/{toolId}",
+  permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Detach a tool from a role",
   middleware: [requireFullAdmin] as const,

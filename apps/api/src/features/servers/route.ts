@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   cursorPageSchema,
   PublicServerSchema,
@@ -86,9 +87,10 @@ const ServerListResponseSchema = successEnvelopeSchema(
 
 const serverNotFound = notFoundError("Server not found");
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/servers",
+  permission: "servers:read",
   tags: ["Servers"],
   summary: "List servers for the active tenant",
   request: {
@@ -106,9 +108,10 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/servers",
+  permission: "servers:create",
   tags: ["Servers"],
   summary: "Create a server",
   middleware: [requireFullAdmin] as const,
@@ -130,9 +133,10 @@ const create = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/servers/{id}",
+  permission: "servers:read",
   tags: ["Servers"],
   summary: "Get a server by id",
   request: {
@@ -151,9 +155,10 @@ const get = createRoute({
   },
 });
 
-const update = createRoute({
+const update = defineRoute({
   method: "patch",
   path: "/servers/{id}",
+  permission: "servers:update",
   tags: ["Servers"],
   summary: "Update a server",
   middleware: [requireFullAdmin] as const,
@@ -177,9 +182,10 @@ const update = createRoute({
   },
 });
 
-const remove = createRoute({
+const remove = defineRoute({
   method: "delete",
   path: "/servers/{id}",
+  permission: "servers:delete",
   tags: ["Servers"],
   summary: "Delete a server",
   middleware: [requireFullAdmin] as const,
@@ -204,9 +210,10 @@ const SyncToolsResponseSchema = successEnvelopeSchema(
   "SyncToolsResponse",
 );
 
-const syncTools = createRoute({
+const syncTools = defineRoute({
   method: "post",
   path: "/servers/{id}/sync-tools",
+  permission: "servers:sync",
   tags: ["Servers"],
   summary: "Discover tools from upstream MCP tools/list or OpenAPI docsUrl",
   middleware: [requireFullAdmin] as const,
@@ -241,9 +248,10 @@ const DiscoverOauthResultSchema = z
   })
   .openapi("DiscoverOauthResult");
 
-const discoverOauth = createRoute({
+const discoverOauth = defineRoute({
   method: "post",
   path: "/servers/discover-oauth",
+  permission: "servers:create",
   tags: ["Servers"],
   summary:
     "Discover OAuth endpoints (RFC 9728 / 8414) and dynamic registration for a remote MCP URL",

@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   cursorPageSchema,
   PublicToolSchema,
@@ -72,9 +73,10 @@ const ToolListResponseSchema = successEnvelopeSchema(
 
 const toolNotFound = notFoundError("Tool not found");
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/tools",
+  permission: "tools:read",
   tags: ["Tools"],
   summary: "List tools for the active tenant",
   request: {
@@ -92,9 +94,10 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/tools",
+  permission: "tools:create",
   tags: ["Tools"],
   summary: "Create a tool on a server",
   middleware: [requireFullAdmin] as const,
@@ -116,9 +119,10 @@ const create = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/tools/{id}",
+  permission: "tools:read",
   tags: ["Tools"],
   summary: "Get a tool by id",
   request: {
@@ -137,9 +141,10 @@ const get = createRoute({
   },
 });
 
-const update = createRoute({
+const update = defineRoute({
   method: "patch",
   path: "/tools/{id}",
+  permission: "tools:update",
   tags: ["Tools"],
   summary: "Update a tool",
   middleware: [requireFullAdmin] as const,
@@ -163,9 +168,10 @@ const update = createRoute({
   },
 });
 
-const remove = createRoute({
+const remove = defineRoute({
   method: "delete",
   path: "/tools/{id}",
+  permission: "tools:delete",
   tags: ["Tools"],
   summary: "Delete a tool",
   middleware: [requireFullAdmin] as const,
