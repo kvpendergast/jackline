@@ -7,7 +7,7 @@ import { createAuthenticatedAdmin } from "./helpers/session.js";
 
 /**
  * Permissions rollout step 2: declared route permissions are enforced.
- * Owner (stored as full_admin), team admin (delegated_admin) and member are
+ * Owner (stored as owner), team admin (team_admin) and member are
  * exercised against the routes whose access changed or that guard secrets,
  * identity and platform settings. Every deny also has a cross-tenant check.
  */
@@ -43,7 +43,7 @@ async function currentUserId(client: ApiClient): Promise<string> {
 async function joinTenant(
   tenantId: string,
   label: string,
-  role: "member" | "delegated_admin",
+  role: "member" | "team_admin",
   team: string | null,
 ): Promise<ApiClient> {
   const client = await createApiClient();
@@ -64,7 +64,7 @@ describe("authz enforcement", () => {
     owner = await createApiClient();
     ({ tenantId } = await createAuthenticatedAdmin(owner, "authz-enf-owner"));
     member = await joinTenant(tenantId, "authz-enf-member", "member", null);
-    teamAdmin = await joinTenant(tenantId, "authz-enf-team", "delegated_admin", "red");
+    teamAdmin = await joinTenant(tenantId, "authz-enf-team", "team_admin", "red");
     outsider = await createApiClient();
     await createAuthenticatedAdmin(outsider, "authz-enf-outsider");
   });
@@ -146,7 +146,7 @@ describe("authz enforcement", () => {
     assert.equal(
       await status(teamAdmin, tenantId, "/api/v1/settings/invites", {
         method: "POST",
-        body: JSON.stringify({ email: "new.person@example.com", role: "full_admin" }),
+        body: JSON.stringify({ email: "new.person@example.com", role: "owner" }),
       }),
       403,
     );

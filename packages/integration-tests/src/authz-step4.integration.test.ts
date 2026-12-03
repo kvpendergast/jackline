@@ -12,7 +12,7 @@ import { createAuthenticatedAdmin } from "./helpers/session.js";
  */
 
 type Person = { client: ApiClient; userId: string };
-type Role = "full_admin" | "delegated_admin" | "member";
+type Role = "owner" | "team_admin" | "member";
 
 async function currentUserId(client: ApiClient): Promise<string> {
   const res = await fetch(`${client.apiUrl}/api/auth/get-session`, {
@@ -72,8 +72,8 @@ describe("authz step 4", () => {
     const client = await createApiClient();
     ({ tenantId } = await createAuthenticatedAdmin(client, "step4-owner"));
     owner = { client, userId: await currentUserId(client) };
-    redAdmin = await join(tenantId, "step4-red-admin", "delegated_admin", "red");
-    blueAdmin = await join(tenantId, "step4-blue-admin", "delegated_admin", "blue");
+    redAdmin = await join(tenantId, "step4-red-admin", "team_admin", "red");
+    blueAdmin = await join(tenantId, "step4-blue-admin", "team_admin", "blue");
     redMember = await join(tenantId, "step4-red-member", "member", "red");
     blueMember = await join(tenantId, "step4-blue-member", "member", "blue");
 

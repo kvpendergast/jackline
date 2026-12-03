@@ -1,4 +1,5 @@
 import { LastUsed } from "@/components/jackline/LastUsed";
+import { ADMIN_CONSOLE_PERMISSION } from "@/lib/permissions";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Search } from "lucide-react";
@@ -334,10 +335,8 @@ function CreateConnectionForm({
   onCreated: (connectionId: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
-  const { tenantId, user, membership } = useAuth();
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const { tenantId, user, can } = useAuth();
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
   const [clientId, setClientId] = useState(clients[0]?.id ?? "");
   const [userId, setUserId] = useState(
     isAdmin ? (users[0]?.id ?? "") : (user?.id ?? ""),

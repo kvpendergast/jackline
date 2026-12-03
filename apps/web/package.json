@@ -16,6 +16,7 @@
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.2.8",
     "@fontsource/ibm-plex-mono": "^5.2.7",
+    "@jackline/authz": "workspace:*",
     "@jackline/shared": "workspace:*",
     "@tanstack/ai-client": "^0.24.0",
     "@tanstack/ai-react": "^0.20.0",

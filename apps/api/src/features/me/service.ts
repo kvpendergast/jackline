@@ -2,7 +2,6 @@ import { db, memberships, tenants, user as userTable } from "@jackline/db";
 import {
   getConfig,
   JacklineError,
-  MembershipRoleSchema,
   NotFoundError,
   publicMcpUrl,
   type MeCurrentContext,
@@ -11,6 +10,8 @@ import {
   type PublicUser,
 } from "@jackline/shared";
 import { and, eq } from "drizzle-orm";
+import { effectivePermissions, parseOrgRole } from "@jackline/authz";
+import { isPlatformOperator } from "../../lib/authz/platformOperator.js";
 import { err, ok, type Result } from "neverthrow";
 import type { Logger } from "pino";
 import type { AuthContext } from "../../lib/request/types.js";
@@ -22,6 +23,7 @@ type MeSuccess = {
     role: MembershipRole;
     team: string | null;
     tenant: PublicTenant;
+    permissions: Record<string, "own" | "team" | "tenant">;
   }[];
   mcpUrl?: string;
   current?: MeCurrentContext;
@@ -55,22 +57,34 @@ async function get(
   const mcpUrl = mcpUrlOrUndefined();
   return ok({
     user,
-    memberships: rows.map(({ memberships: membership, tenants: tenant }) => {
-      const roleParse = MembershipRoleSchema.safeParse(membership.role);
-      const role: MembershipRole = roleParse.success
-        ? roleParse.data
-        : "member";
-      return {
-        id: membership.id,
-        role,
-        team: membership.team,
-        tenant: {
-          id: tenant.id,
-          name: tenant.name,
-          slug: tenant.slug,
-        },
-      };
-    }),
+    memberships: await Promise.all(
+      rows.map(async ({ memberships: membership, tenants: tenant }) => {
+        // Rows written before the role migration may still hold legacy names.
+        const role: MembershipRole = parseOrgRole(membership.role) ?? "member";
+        const platformOperator = await isPlatformOperator({
+          userId: user.id,
+          role,
+        });
+        return {
+          id: membership.id,
+          role,
+          team: membership.team,
+          tenant: {
+            id: tenant.id,
+            name: tenant.name,
+            slug: tenant.slug,
+          },
+          permissions: effectivePermissions({
+            userId: user.id,
+            tenantId: tenant.id,
+            role,
+            team: membership.team,
+            tokenScopes: null,
+            platformOperator,
+          }),
+        };
+      }),
+    ),
     ...(mcpUrl ? { mcpUrl } : {}),
     ...(bearer
       ? {

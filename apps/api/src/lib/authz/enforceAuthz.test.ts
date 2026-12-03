@@ -59,7 +59,7 @@ describe("enforceAuthz", () => {
   });
 
   it("allows when the role holds the permission", async () => {
-    const { app, warnings } = appWith("full_admin", { kind: "permission", permission: "secrets:read" });
+    const { app, warnings } = appWith("owner", { kind: "permission", permission: "secrets:read" });
     const res = await app.request("/x");
     assert.equal(res.status, 200);
     assert.equal(await res.text(), "handled");
@@ -77,9 +77,9 @@ describe("enforceAuthz", () => {
   });
 
   it("team admins are admitted to team-scoped admin routes but not owner-only ones", async () => {
-    const allowed = appWith("delegated_admin", { kind: "permission", permission: "members:list_memberships" });
+    const allowed = appWith("team_admin", { kind: "permission", permission: "members:list_memberships" });
     assert.equal((await allowed.app.request("/x")).status, 200);
-    const refused = appWith("delegated_admin", { kind: "permission", permission: "sso:manage" });
+    const refused = appWith("team_admin", { kind: "permission", permission: "sso:manage" });
     assert.equal((await refused.app.request("/x")).status, 403);
   });
 });

@@ -22,7 +22,10 @@ export function enforceAuthz(
     if (access.kind === "permission") {
       const { auth, log } = c.get("tenantContext");
       const platformOperator = access.permission.startsWith("platform_")
-        ? await isPlatformOperator(auth)
+        ? await isPlatformOperator({
+            userId: auth.userId,
+            role: auth.membership.role,
+          })
         : false;
       const actor = actorFromAuth(auth, { platformOperator });
       if (grantFor(actor, access.permission) === null) {
