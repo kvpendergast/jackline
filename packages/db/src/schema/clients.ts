@@ -38,9 +38,10 @@ export const clients = pgTable(
     }),
     /**
      * Membership role assumed by client_credentials access tokens.
-     * Only used when client_secret is set (service clients).
+     * Required on insert (no database default). Only used when a
+     * client_secret is set (service clients).
      */
-    apiRole: text("api_role").notNull().default("owner"),
+    apiRole: text("api_role").notNull(),
     apiTeam: text("api_team"),
     /** Service user identity for API calls authenticated via this client. */
     serviceUserId: text("service_user_id").references(() => user.id, {

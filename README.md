@@ -362,7 +362,7 @@ Jackline front-door registrations: `interactive` (human harnesses) or `service` 
 curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/clients \
   -H 'content-type: application/json' \
   -H "X-Jackline-Tenant-Id: $TENANT_ID" \
-  -d '{"name":"cursor","kind":"interactive"}' | jq .
+  -d '{"name":"cursor","kind":"interactive","apiRole":"member"}' | jq .
 
 # GET /api/v1/clients?kind=interactive
 # GET|PATCH|DELETE /api/v1/clients/:id
@@ -377,7 +377,7 @@ curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/clien
 curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/clients \
   -H 'content-type: application/json' \
   -H "X-Jackline-Tenant-Id: $TENANT_ID" \
-  -d '{"name":"ci-bot","kind":"service"}' | jq .
+  -d '{"name":"ci-bot","kind":"service","apiRole":"member"}' | jq .
 
 CLIENT_ID='…'
 curl -sS -b /tmp/jackline-cookies.txt -X POST \

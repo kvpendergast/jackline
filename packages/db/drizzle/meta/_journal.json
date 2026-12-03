@@ -176,6 +176,13 @@
       "when": 1796271829922,
       "tag": "0024_owner_role",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796306191078,
+      "tag": "0025_client_api_role_required",
+      "breakpoints": true
     }
   ]
 }

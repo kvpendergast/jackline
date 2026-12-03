@@ -75,3 +75,23 @@ export function assignableRoles(actor: {
     canAssignRole(policyActor, role, actor.team).isOk(),
   );
 }
+
+/**
+ * Roles the actor may set as a client's `apiRole`. Same as `assignableRoles`,
+ * except a member may choose `member` so they can create interactive clients
+ * (apiRole is unused until credentials are minted).
+ */
+export function assignableClientRoles(actor: {
+  userId: string;
+  role: string;
+  team: string | null;
+}): OrgRole[] {
+  const roles = assignableRoles(actor);
+  if (roles.length === 0 && actor.role === "member") return ["member"];
+  return roles;
+}
+
+export function roleNeedsTeam(role: string): boolean {
+  return role === "team_admin" || role === "member";
+}
+

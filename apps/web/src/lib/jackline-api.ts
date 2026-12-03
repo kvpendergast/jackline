@@ -294,6 +294,8 @@ export const jacklineApi = {
     body: {
       name: string;
       kind: ClientKind;
+      apiRole: string;
+      apiTeam?: string | null;
       ownerUserId?: string | null;
       registrationType?: ClientRegistrationType;
     },

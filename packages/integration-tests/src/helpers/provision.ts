@@ -113,6 +113,7 @@ export async function provisionInteractiveMcpAccess(
     body: JSON.stringify({
       name: `integration-client-${suffix}`,
       kind: "interactive",
+      apiRole: "member",
     }),
   });
 
