@@ -23,11 +23,11 @@ import {
 } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import { jacklineApi } from "@/lib/jackline-api";
-import type { PublicUser } from "@jackline/shared";
+import type { DirectoryUser } from "@jackline/shared";
 
 export function UsersPage() {
   const { tenantId } = useAuth();
-  const [items, setItems] = useState<PublicUser[]>([]);
+  const [items, setItems] = useState<DirectoryUser[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -102,7 +102,7 @@ export function UsersPage() {
                 status={<KindBadge kind={row.kind} />}
                 meta={
                   <>
-                    <div className="font-mono">{row.email}</div>
+                    <div className="font-mono">{row.email ?? row.name}</div>
                     <MonoId>{row.id.slice(0, 8)}…</MonoId>
                   </>
                 }
@@ -141,7 +141,7 @@ export function UsersPage() {
                       <MonoId>{row.id.slice(0, 8)}…</MonoId>
                     </TableCell>
                     <TableCell className="font-mono text-[13px]">
-                      {row.email}
+                      {row.email ?? row.name}
                     </TableCell>
                     <TableCell>
                       <KindBadge kind={row.kind} />

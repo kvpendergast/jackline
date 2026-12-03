@@ -16,6 +16,7 @@ import type {
   PublicSecret,
   PublicServer,
   PublicTool,
+  DirectoryUser,
   PublicUser,
   RoleType,
   ServerAuthMethod,
@@ -313,7 +314,7 @@ export const jacklineApi = {
     }),
 
   listUsers: (tenantId: string, kind?: string) =>
-    apiPage<PublicUser>("/api/v1/users", {
+    apiPage<DirectoryUser>("/api/v1/users", {
       tenantId,
       searchParams: { limit: "100", kind },
     }),

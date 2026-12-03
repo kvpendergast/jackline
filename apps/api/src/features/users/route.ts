@@ -2,7 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   cursorPageSchema,
-  PublicUserSchema,
+  DirectoryUserSchema,
   UserKindSchema,
 } from "@jackline/shared";
 import { successEnvelopeSchema } from "../../lib/http/envelope.js";
@@ -38,12 +38,12 @@ const CreateServiceUserBodySchema = z
   .openapi("CreateServiceUserBody");
 
 const UserResponseSchema = successEnvelopeSchema(
-  PublicUserSchema,
+  DirectoryUserSchema,
   "UserResponse",
 );
 
 const UserListResponseSchema = successEnvelopeSchema(
-  cursorPageSchema(PublicUserSchema),
+  cursorPageSchema(DirectoryUserSchema),
   "UserListResponse",
 );
 

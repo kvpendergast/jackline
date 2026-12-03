@@ -1,4 +1,4 @@
-export { type PublicUser, PublicUserSchema, type UserKind, UserKindSchema } from './user.js';
+export { type DirectoryUser, DirectoryUserSchema, type PublicUser, PublicUserSchema, type UserKind, UserKindSchema } from './user.js';
 export { type PublicTenant, PublicTenantSchema } from './tenant.js';
 export {
   type PublicMembership,

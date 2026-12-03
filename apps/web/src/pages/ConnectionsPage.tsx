@@ -30,7 +30,7 @@ import type {
   PublicAuditEvent,
   PublicClient,
   PublicConnection,
-  PublicUser,
+  DirectoryUser,
 } from "@jackline/shared";
 
 export function ConnectionsPage() {
@@ -38,7 +38,7 @@ export function ConnectionsPage() {
   const navigate = useNavigate();
   const [connections, setConnections] = useState<PublicConnection[]>([]);
   const [clients, setClients] = useState<PublicClient[]>([]);
-  const [users, setUsers] = useState<PublicUser[]>([]);
+  const [users, setUsers] = useState<DirectoryUser[]>([]);
   const [denies, setDenies] = useState<PublicAuditEvent[]>([]);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +99,7 @@ export function ConnectionsPage() {
       return (
         row.id.toLowerCase().includes(q) ||
         client?.name.toLowerCase().includes(q) ||
-        subject?.email.toLowerCase().includes(q) ||
+        subject?.email?.toLowerCase().includes(q) ||
         subject?.name.toLowerCase().includes(q)
       );
     });
@@ -223,7 +223,7 @@ export function ConnectionsPage() {
                           ) : null}
                         </div>
                         <div className="font-mono">
-                          {subject?.email ?? row.userId.slice(0, 8)}
+                          {(subject?.email ?? subject?.name) ?? row.userId.slice(0, 8)}
                         </div>
                         <div>
                           Last used <LastUsed at={row.lastUsedAt} />
@@ -297,7 +297,7 @@ export function ConnectionsPage() {
                       <TableCell>
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-[13px]">
-                            {subject?.email ?? row.userId.slice(0, 8)}
+                            {(subject?.email ?? subject?.name) ?? row.userId.slice(0, 8)}
                           </span>
                           {subject ? <KindBadge kind={subject.kind} /> : null}
                         </div>
@@ -330,7 +330,7 @@ function CreateConnectionForm({
   onError,
 }: {
   clients: PublicClient[];
-  users: PublicUser[];
+  users: DirectoryUser[];
   onCreated: (connectionId: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
@@ -407,7 +407,7 @@ function CreateConnectionForm({
           >
             {users.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.email} ({u.kind})
+                {u.email ?? u.name} ({u.kind})
               </option>
             ))}
           </FieldSelect>
