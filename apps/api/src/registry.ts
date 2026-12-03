@@ -20,6 +20,7 @@ import {
   identityPublicFeature,
   identityTenantFeature,
 } from "./features/identity/index.js";
+import { membersFeature } from "./features/members/index.js";
 import { myAccessFeature } from "./features/myAccess/index.js";
 import { oauthFeature } from "./features/oauth/index.js";
 import { oauthAppsFeature } from "./features/oauthApps/index.js";
@@ -53,6 +54,7 @@ export const tenantV1Features: AppSlice[] = [
   secretsFeature,
   auditEventsFeature,
   identityTenantFeature,
+  membersFeature,
   myAccessFeature,
   oauthFeature,
   accessRequestsFeature,
