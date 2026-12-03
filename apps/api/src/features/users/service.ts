@@ -9,9 +9,11 @@ import {
   NotFoundError,
   SetupError,
   type CursorPage,
+  type DirectoryUser,
   type PublicUser,
   type UserKind,
 } from "@jackline/shared";
+import { scopeOf } from "../../lib/authz/actor.js";
 import {
   resolveTeamFilter,
   type ActorAuthz,
@@ -37,14 +39,19 @@ export type ListUsersQuery = PaginationQuery & {
 
 const SERVICE_MEMBERSHIP_ROLE = "member";
 
-function toPublicUser(row: UserRow): PublicUser {
+function toDirectoryUser(row: UserRow, showEmail = true): DirectoryUser {
   return {
     id: row.id,
-    email: row.email,
+    email: showEmail ? row.email : null,
     name: row.name,
     kind: row.kind,
     emailVerified: row.emailVerified,
   };
+}
+
+/** Plain members: `members:read` is own-only, so the directory hides emails. */
+function isDirectoryOnly(actor: ActorAuthz, tenantId: string): boolean {
+  return scopeOf(actor, tenantId, "members:read") === "own";
 }
 
 function defaultServiceEmail(userId: string): string {
@@ -97,7 +104,7 @@ async function createService(
       { userId: row.id, tenantId, membershipId: membership.id },
       "User.services.createService",
     );
-    return ok(toPublicUser(row));
+    return ok({ ...toDirectoryUser(row), email: row.email });
   } catch (cause) {
     await db.delete(user).where(eq(user.id, id)).catch(() => undefined);
     return err(fromDbWriteError(cause, "A user with this email already exists"));
@@ -109,10 +116,12 @@ async function list(
   tenantId: string,
   actor: ActorAuthz,
   query: ListUsersQuery,
-): Promise<Result<CursorPage<PublicUser>, JacklineError>> {
+): Promise<Result<CursorPage<DirectoryUser>, JacklineError>> {
   const teamResult = resolveTeamFilter(actor);
   if (teamResult.isErr()) return err(teamResult.error);
   const teamFilter = teamResult.value;
+  // Members get the directory (names only); admins get emails in their scope.
+  const directoryOnly = isDirectoryOnly(actor, tenantId);
 
   const conditions = [eq(memberships.tenantId, tenantId)];
   if (teamFilter) conditions.push(eq(memberships.team, teamFilter));
@@ -164,7 +173,9 @@ async function list(
   );
 
   return ok({
-    items: page.items.map(toPublicUser),
+    items: page.items.map((row) =>
+      toDirectoryUser(row, !directoryOnly || row.id === actor.userId),
+    ),
     nextCursor: page.nextCursor,
   });
 }
@@ -174,7 +185,7 @@ async function get(
   tenantId: string,
   actor: ActorAuthz,
   userId: string,
-): Promise<Result<PublicUser, JacklineError>> {
+): Promise<Result<DirectoryUser, JacklineError>> {
   const teamResult = resolveTeamFilter(actor);
   if (teamResult.isErr()) return err(teamResult.error);
   const teamFilter = teamResult.value;
@@ -200,7 +211,12 @@ async function get(
   }
 
   log.debug({ userId, tenantId }, "User.services.get");
-  return ok(toPublicUser(row.user));
+  return ok(
+    toDirectoryUser(
+      row.user,
+      !isDirectoryOnly(actor, tenantId) || row.user.id === actor.userId,
+    ),
+  );
 }
 
 export const userServices = {
