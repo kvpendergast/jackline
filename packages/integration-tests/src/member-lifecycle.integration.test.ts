@@ -19,7 +19,7 @@ import { createAuthenticatedAdmin } from "./helpers/session.js";
  */
 
 type Person = { client: ApiClient; userId: string; membershipId: string };
-type Role = "full_admin" | "delegated_admin" | "member";
+type Role = "owner" | "team_admin" | "member";
 
 async function currentUserId(client: ApiClient): Promise<string> {
   const res = await fetch(`${client.apiUrl}/api/auth/get-session`, {
@@ -107,9 +107,9 @@ describe("member lifecycle", () => {
       .from(memberships)
       .where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, ownerUserId)));
     owner = { client: ownerClient, userId: ownerUserId, membershipId: ownerRow!.id };
-    owner2 = await join(tenantId, "lifecycle-owner2", "full_admin", null);
-    redAdmin = await join(tenantId, "lifecycle-red-admin", "delegated_admin", "red");
-    blueAdmin = await join(tenantId, "lifecycle-blue-admin", "delegated_admin", "blue");
+    owner2 = await join(tenantId, "lifecycle-owner2", "owner", null);
+    redAdmin = await join(tenantId, "lifecycle-red-admin", "team_admin", "red");
+    blueAdmin = await join(tenantId, "lifecycle-blue-admin", "team_admin", "blue");
     redMember = await join(tenantId, "lifecycle-red-member", "member", "red");
     blueMember = await join(tenantId, "lifecycle-blue-member", "member", "blue");
     plain = await join(tenantId, "lifecycle-plain", "member", null);
@@ -126,17 +126,17 @@ describe("member lifecycle", () => {
     it("cannot change your own role", async () => {
       const res = await patchRole(owner, tenantId, owner, { role: "member" });
       assert.equal(res.status, 400);
-      assert.equal((await roleOf(owner))?.role, "full_admin");
+      assert.equal((await roleOf(owner))?.role, "owner");
     });
 
     it("team admin promotes a member of their team to team admin, never above", async () => {
-      const ok = await patchRole(redAdmin, tenantId, redMember, { role: "delegated_admin" });
+      const ok = await patchRole(redAdmin, tenantId, redMember, { role: "team_admin" });
       assert.equal(ok.status, 200);
-      assert.deepEqual(await roleOf(redMember), { role: "delegated_admin", team: "red" });
+      assert.deepEqual(await roleOf(redMember), { role: "team_admin", team: "red" });
 
-      const toOwner = await patchRole(redAdmin, tenantId, redMember, { role: "full_admin" });
+      const toOwner = await patchRole(redAdmin, tenantId, redMember, { role: "owner" });
       assert.equal(toOwner.status, 403);
-      assert.equal((await roleOf(redMember))?.role, "delegated_admin");
+      assert.equal((await roleOf(redMember))?.role, "team_admin");
 
       const demote = await patchRole(redAdmin, tenantId, redMember, { role: "member" });
       assert.equal(demote.status, 200);
@@ -147,7 +147,7 @@ describe("member lifecycle", () => {
         (await patchRole(redAdmin, tenantId, redMember, { role: "member", team: "blue" })).status,
         403,
       );
-      const other = await patchRole(redAdmin, tenantId, blueMember, { role: "delegated_admin" });
+      const other = await patchRole(redAdmin, tenantId, blueMember, { role: "team_admin" });
       assert.equal(other.status, 404);
       assert.equal((await roleOf(blueMember))?.role, "member");
       assert.equal((await patchRole(redAdmin, tenantId, plain, { role: "member" })).status, 404);
@@ -155,18 +155,18 @@ describe("member lifecycle", () => {
 
     it("team admin cannot touch owners or grant owner to themselves", async () => {
       assert.equal((await patchRole(redAdmin, tenantId, owner, { role: "member" })).status, 404);
-      assert.equal((await roleOf(owner))?.role, "full_admin");
+      assert.equal((await roleOf(owner))?.role, "owner");
     });
 
     it("team admin role requires a team", async () => {
-      const res = await patchRole(owner, tenantId, plain, { role: "delegated_admin" });
+      const res = await patchRole(owner, tenantId, plain, { role: "team_admin" });
       assert.equal(res.status, 400);
     });
 
     it("owner changes roles and teams; audit entry is written", async () => {
-      const res = await patchRole(owner, tenantId, plain, { role: "delegated_admin", team: "green" });
+      const res = await patchRole(owner, tenantId, plain, { role: "team_admin", team: "green" });
       assert.equal(res.status, 200);
-      assert.deepEqual(await roleOf(plain), { role: "delegated_admin", team: "green" });
+      assert.deepEqual(await roleOf(plain), { role: "team_admin", team: "green" });
       const rows = await db
         .select()
         .from(auditEvents)
@@ -183,7 +183,7 @@ describe("member lifecycle", () => {
       assert.equal((await patchRole(owner, tenantId, owner2, { role: "member" })).status, 200);
       // owner2 is now a member; owner is the only owner and cannot demote themselves.
       assert.equal((await patchRole(owner, tenantId, owner, { role: "member" })).status, 400);
-      assert.equal((await patchRole(owner, tenantId, owner2, { role: "full_admin" })).status, 200);
+      assert.equal((await patchRole(owner, tenantId, owner2, { role: "owner" })).status, 200);
     });
 
     it("cross-tenant: an outsider cannot reach these routes", async () => {
@@ -219,7 +219,7 @@ describe("member lifecycle", () => {
       assert.equal((await del(redAdmin, tenantId, blueMember)).status, 404);
       assert.equal((await del(redAdmin, tenantId, blueAdmin)).status, 404);
       assert.ok(await roleOf(blueMember));
-      const peer = await join(tenantId, "lifecycle-red-peer", "delegated_admin", "red");
+      const peer = await join(tenantId, "lifecycle-red-peer", "team_admin", "red");
       assert.equal((await del(redAdmin, tenantId, peer)).status, 403);
       assert.ok(await roleOf(peer));
       assert.equal((await del(redAdmin, tenantId, redMember)).status, 200);
@@ -295,7 +295,7 @@ describe("member lifecycle", () => {
       const sole = await del(owner, tenantId, owner);
       assert.equal(sole.status, 400);
       // Last-owner guard also holds when another admin-level user tries.
-      const late = await join(tenantId, "lifecycle-late-owner", "full_admin", null);
+      const late = await join(tenantId, "lifecycle-late-owner", "owner", null);
       assert.equal((await del(late, tenantId, owner)).status, 200);
       assert.equal((await del(late, tenantId, late)).status, 400);
     });

@@ -5,6 +5,8 @@ export {
   PublicMembershipSchema,
   type MembershipRole,
   MembershipRoleSchema,
+  MembershipRoleInputSchema,
+  LEGACY_MEMBERSHIP_ROLES,
 } from './membership.js';
 export {
   type PublicMembershipContext,

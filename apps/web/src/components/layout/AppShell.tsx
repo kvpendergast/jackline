@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ADMIN_CONSOLE_PERMISSION } from "@/lib/permissions";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Bell,
@@ -353,12 +354,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const isDesktop = useIsDesktop();
-  const { user, membership, signOut } = useAuth();
+  const { user, signOut, can } = useAuth();
   const [navOpen, setNavOpen] = useState(false);
 
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
 
   const [view, setView] = useState<ShellView>(() =>
     isAdmin ? readStoredView() : "personal",
@@ -411,10 +410,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
     return adminNav.filter((item) => {
       if (item.to === "/settings") return isAdmin;
-      if (item.to === "/secrets") return membership?.role === "full_admin";
+      if (item.to === "/secrets") return can("secrets:read");
       return true;
     });
-  }, [isAdmin, membership?.role, view]);
+  }, [isAdmin, can, view]);
 
   const shellSubtitle =
     isAdmin && view === "admin" ? "Control plane" : "My Access";

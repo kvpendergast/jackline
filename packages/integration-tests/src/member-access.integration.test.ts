@@ -53,7 +53,7 @@ async function currentUserId(client: ApiClient): Promise<string> {
 async function joinTenant(
   tenantId: string,
   label: string,
-  role: "member" | "delegated_admin",
+  role: "member" | "team_admin",
   team: string | null = null,
 ): Promise<Actor> {
   const client = await createApiClient();
@@ -99,7 +99,7 @@ describe("member access: connections and audit log", () => {
     alice = await joinTenant(tenantId, "member-access-alice", "member", "red");
     bob = await joinTenant(tenantId, "member-access-bob", "member", "blue");
     carol = await joinTenant(tenantId, "member-access-carol", "member", "red");
-    teamAdmin = await joinTenant(tenantId, "member-access-red-admin", "delegated_admin", "red");
+    teamAdmin = await joinTenant(tenantId, "member-access-red-admin", "team_admin", "red");
 
     const mcpClient = await admin.client.api<{ id: string }>("/api/v1/clients", {
       method: "POST",

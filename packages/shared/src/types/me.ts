@@ -8,6 +8,12 @@ export const PublicMembershipContextSchema = PublicMembershipSchema.omit({
   tenantId: true,
 }).extend({
   tenant: PublicTenantSchema,
+  /**
+   * Effective permissions for this membership (`resource:action` -> scope),
+   * from `@jackline/authz`. The UI uses them to hide what the server would
+   * refuse; the server stays the authority.
+   */
+  permissions: z.record(z.string(), z.enum(["own", "team", "tenant"])),
 });
 
 export type PublicMembershipContext = z.infer<

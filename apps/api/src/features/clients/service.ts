@@ -527,9 +527,9 @@ async function rotateCredentials(
   const apiTeam =
     input.apiTeam !== undefined ? input.apiTeam : (client.apiTeam ?? null);
 
-  if (apiRole === "delegated_admin" && !apiTeam) {
+  if (apiRole === "team_admin" && !apiTeam) {
     return err(
-      new BadRequestError("apiTeam is required when apiRole is delegated_admin"),
+      new BadRequestError("apiTeam is required when apiRole is team_admin"),
     );
   }
 

@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { MembershipRoleSchema } from "@jackline/shared";
+import { MembershipRoleInputSchema, MembershipRoleSchema } from "@jackline/shared";
 import { defineRoute } from "../../lib/authz/routeAccess.js";
 import { successEnvelopeSchema } from "../../lib/http/envelope.js";
 import {
@@ -27,8 +27,8 @@ export const PublicMemberSchema = z
 
 const UpdateMemberRoleBodySchema = z
   .strictObject({
-    role: MembershipRoleSchema,
-    /** Team for `delegated_admin` / `member`. Omit to keep the current team. */
+    role: MembershipRoleInputSchema,
+    /** Team for `team_admin` / `member`. Omit to keep the current team. */
     team: z.string().trim().min(1).max(100).nullable().optional(),
   })
   .openapi("UpdateMemberRoleBody");

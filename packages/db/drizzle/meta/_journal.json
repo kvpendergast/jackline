@@ -169,6 +169,13 @@
       "when": 1795703595314,
       "tag": "0023_pretty_zodiak",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796271829922,
+      "tag": "0024_owner_role",
+      "breakpoints": true
     }
   ]
 }

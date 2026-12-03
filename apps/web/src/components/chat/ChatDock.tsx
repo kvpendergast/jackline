@@ -428,9 +428,9 @@ function ChatOverlay({
 }
 
 function ChatDockInner({ tenantId }: { tenantId: string }) {
-  const { membership } = useAuth();
+  const { can } = useAuth();
   const isDesktop = useIsDesktop();
-  const isFullAdmin = membership?.role === "full_admin";
+  const isFullAdmin = can("chat_settings:manage");
   const [layout, setLayout] = useState<Layout>("closed");
   const [session, setSession] = useState<PublicChatSession | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);

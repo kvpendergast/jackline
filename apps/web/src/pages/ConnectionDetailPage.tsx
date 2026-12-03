@@ -1,4 +1,5 @@
 import { LastUsed } from "@/components/jackline/LastUsed";
+import { ADMIN_CONSOLE_PERMISSION } from "@/lib/permissions";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, KeyRound, ShieldBan, ShieldCheck } from "lucide-react";
@@ -34,10 +35,9 @@ const OAUTH_REGISTRATION_TYPES = new Set(["cimd", "dcr"]);
 
 export function ConnectionDetailPage() {
   const { id = "" } = useParams();
-  const { tenantId, user, membership } = useAuth();
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const { tenantId, user, can } = useAuth();
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
+  const canUpdateStatus = can("connections:update_status");
   const [detail, setDetail] = useState<PublicConnectionDetail | null>(null);
   const [client, setClient] = useState<PublicClient | null>(null);
   const [subject, setSubject] = useState<DirectoryUser | null>(null);
@@ -304,7 +304,7 @@ export function ConnectionDetailPage() {
           description={`${client?.name ?? detail.clientId} × ${(subject?.email ?? subject?.name) ?? detail.userId} — gateway auth and effective policy for this pair.`}
           actions={
             <>
-              {isAdmin && detail.status !== "active" ? (
+              {canUpdateStatus && detail.status !== "active" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -313,7 +313,7 @@ export function ConnectionDetailPage() {
                   Enable
                 </Button>
               ) : null}
-              {isAdmin && detail.status !== "quarantined" ? (
+              {canUpdateStatus && detail.status !== "quarantined" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -322,7 +322,7 @@ export function ConnectionDetailPage() {
                   Quarantine
                 </Button>
               ) : null}
-              {isAdmin && detail.status !== "disabled" ? (
+              {canUpdateStatus && detail.status !== "disabled" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -331,7 +331,10 @@ export function ConnectionDetailPage() {
                   Disable
                 </Button>
               ) : null}
-              {!isOauthClient ? (
+              {!isOauthClient &&
+              can("connection_credentials:create", {
+                ownerUserId: detail.userId,
+              }) ? (
                 <Button disabled={busy || !!credential} onClick={() => void onMint()}>
                   <KeyRound className="size-4" />
                   Mint credential
