@@ -41,6 +41,7 @@ function actor(role: string, overrides: Partial<Actor> = {}): Actor {
 const MATRIX: Record<Permission, [string, string, string, string]> = {
   "members:read"                      : ["T" , "T" , "Tm", "O" ],
   "members:read_directory"            : ["T" , "T" , "T" , "T" ],
+  "members:list_memberships"          : ["T" , "T" , "Tm", "-" ],
   "members:invite"                    : ["T" , "T" , "Tm", "-" ],
   "members:update_role"               : ["T" , "T" , "Tm", "-" ],
   "members:remove"                    : ["T" , "T" , "Tm", "-" ],

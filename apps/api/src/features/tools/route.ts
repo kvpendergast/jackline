@@ -12,7 +12,6 @@ import {
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
 import { PaginationQuerySchema } from "../../lib/http/pagination.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const ToolIdParamSchema = z
@@ -100,7 +99,6 @@ const create = defineRoute({
   permission: "tools:create",
   tags: ["Tools"],
   summary: "Create a tool on a server",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {
@@ -147,7 +145,6 @@ const update = defineRoute({
   permission: "tools:update",
   tags: ["Tools"],
   summary: "Update a tool",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ToolIdParamSchema,
@@ -174,7 +171,6 @@ const remove = defineRoute({
   permission: "tools:delete",
   tags: ["Tools"],
   summary: "Delete a tool",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ToolIdParamSchema,

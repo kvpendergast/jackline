@@ -226,7 +226,7 @@ export function AuditPage() {
                             <p className="section-label mb-1">Input</p>
                             <pre className="max-h-64 overflow-auto border border-border bg-card p-2 font-mono text-[11px]">
                               {row.requestArgs == null
-                                ? "—"
+                                ? "Not captured"
                                 : JSON.stringify(row.requestArgs, null, 2)}
                             </pre>
                           </div>

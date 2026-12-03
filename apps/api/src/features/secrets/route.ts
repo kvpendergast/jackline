@@ -11,7 +11,6 @@ import {
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
 import { PaginationQuerySchema } from "../../lib/http/pagination.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const SecretIdParamSchema = z
@@ -104,7 +103,6 @@ const create = defineRoute({
   permission: "secrets:manage",
   tags: ["Secrets"],
   summary: "Create and encrypt a secret",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {
@@ -151,7 +149,6 @@ const reveal = defineRoute({
   permission: "secrets:reveal",
   tags: ["Secrets"],
   summary: "Decrypt and return a secret value",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: SecretIdParamSchema,
@@ -174,7 +171,6 @@ const update = defineRoute({
   permission: "secrets:manage",
   tags: ["Secrets"],
   summary: "Update secret metadata and/or rotate value",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: SecretIdParamSchema,
@@ -201,7 +197,6 @@ const remove = defineRoute({
   permission: "secrets:manage",
   tags: ["Secrets"],
   summary: "Delete a secret",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: SecretIdParamSchema,

@@ -13,7 +13,6 @@ import {
   notFoundError,
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
-import { requireAdmin } from "../../lib/request/requireAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const AccessRequestIdParamSchema = z
@@ -151,7 +150,6 @@ const approve = defineRoute({
   permission: "access_requests:decide",
   tags: ["AccessRequests"],
   summary: "Approve an access request (all tools or a selected subset)",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: AccessRequestIdParamSchema,
@@ -180,7 +178,6 @@ const deny = defineRoute({
   permission: "access_requests:decide",
   tags: ["AccessRequests"],
   summary: "Deny an access request",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: AccessRequestIdParamSchema,

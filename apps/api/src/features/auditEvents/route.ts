@@ -58,6 +58,8 @@ const list = defineRoute({
   permission: "audit_events:read",
   tags: ["Audit"],
   summary: "List gateway audit events for the active tenant",
+  description:
+    "Admins see the tenant (delegated admins: their team); members see only their own events, without captured payloads.",
   request: {
     headers: TenantIdHeaderSchema,
     query: ListAuditEventsQuerySchema,

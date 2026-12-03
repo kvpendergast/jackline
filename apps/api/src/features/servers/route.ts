@@ -16,7 +16,6 @@ import {
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
 import { PaginationQuerySchema } from "../../lib/http/pagination.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const ServerIdParamSchema = z
@@ -114,7 +113,6 @@ const create = defineRoute({
   permission: "servers:create",
   tags: ["Servers"],
   summary: "Create a server",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {
@@ -161,7 +159,6 @@ const update = defineRoute({
   permission: "servers:update",
   tags: ["Servers"],
   summary: "Update a server",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ServerIdParamSchema,
@@ -188,7 +185,6 @@ const remove = defineRoute({
   permission: "servers:delete",
   tags: ["Servers"],
   summary: "Delete a server",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ServerIdParamSchema,
@@ -216,7 +212,6 @@ const syncTools = defineRoute({
   permission: "servers:sync",
   tags: ["Servers"],
   summary: "Discover tools from upstream MCP tools/list or OpenAPI docsUrl",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ServerIdParamSchema,
@@ -255,7 +250,6 @@ const discoverOauth = defineRoute({
   tags: ["Servers"],
   summary:
     "Discover OAuth endpoints (RFC 9728 / 8414) and dynamic registration for a remote MCP URL",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {

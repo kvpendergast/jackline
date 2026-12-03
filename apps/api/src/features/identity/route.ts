@@ -10,8 +10,6 @@ import {
 } from "@jackline/shared";
 import { successEnvelopeSchema } from "../../lib/http/envelope.js";
 import { tenantScopedErrors } from "../../lib/http/errorResponses.js";
-import { requireAdmin } from "../../lib/request/requireAdmin.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const SsoResponseSchema = successEnvelopeSchema(
@@ -64,7 +62,6 @@ const getSso = defineRoute({
   permission: "sso:manage",
   tags: ["Settings"],
   summary: "Get SSO / SCIM settings for the tenant",
-  middleware: [requireFullAdmin] as const,
   request: { headers: TenantIdHeaderSchema },
   responses: {
     200: {
@@ -81,7 +78,6 @@ const updateSso = defineRoute({
   permission: "sso:manage",
   tags: ["Settings"],
   summary: "Update SSO / SCIM settings",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {
@@ -104,7 +100,6 @@ const rotateScim = defineRoute({
   permission: "scim:manage",
   tags: ["Settings"],
   summary: "Rotate SCIM bearer token (shown once)",
-  middleware: [requireFullAdmin] as const,
   request: { headers: TenantIdHeaderSchema },
   responses: {
     200: {
@@ -121,7 +116,6 @@ const listInvites = defineRoute({
   permission: "invites:read",
   tags: ["Settings"],
   summary: "List pending invites",
-  middleware: [requireAdmin] as const,
   request: { headers: TenantIdHeaderSchema },
   responses: {
     200: {
@@ -138,7 +132,6 @@ const createInvite = defineRoute({
   permission: "invites:create",
   tags: ["Settings"],
   summary: "Create an invite (token returned once)",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {
@@ -158,10 +151,9 @@ const createInvite = defineRoute({
 const listAdmins = defineRoute({
   method: "get",
   path: "/settings/admins",
-  permission: "members:read",
+  permission: "members:list_memberships",
   tags: ["Settings"],
   summary: "List tenant memberships",
-  middleware: [requireAdmin] as const,
   request: { headers: TenantIdHeaderSchema },
   responses: {
     200: {

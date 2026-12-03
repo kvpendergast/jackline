@@ -27,6 +27,12 @@ import {
   type RotateScimTokenResult,
   type UpdateSsoConfigBody,
 } from "@jackline/shared";
+import {
+  canAssignRole,
+  parseOrgRole,
+  scopeFilter,
+  type Actor,
+} from "@jackline/authz";
 import { getSecretBox } from "../../lib/secrets/secretBox.js";
 
 function toPublicSso(row: typeof ssoConfigs.$inferSelect): PublicSsoConfig {
@@ -208,6 +214,15 @@ async function rotateScimToken(
   });
 }
 
+function policyActor(
+  tenantId: string,
+  role: string,
+  team: string | null,
+  userId = "",
+): Actor {
+  return { userId, tenantId, role, team, tokenScopes: null };
+}
+
 async function listInvites(
   log: Logger,
   tenantId: string,
@@ -218,13 +233,15 @@ async function listInvites(
     eq(invites.tenantId, tenantId),
     isNull(invites.acceptedAt),
   ];
-  if (actorRole === "delegated_admin") {
-    if (!actorTeam) {
-      return err(
-        new ForbiddenError("delegated_admin must belong to a team"),
-      );
-    }
-    conditions.push(eq(invites.team, actorTeam));
+  const filter = scopeFilter(
+    policyActor(tenantId, actorRole, actorTeam),
+    "invites:read",
+  );
+  if (filter.isErr()) return err(filter.error);
+  if (filter.value.kind === "team") {
+    conditions.push(eq(invites.team, filter.value.team));
+  } else if (filter.value.kind === "own") {
+    return ok([]);
   }
 
   const rows = await db
@@ -245,28 +262,21 @@ async function createInvite(
   actorTeam: string | null,
   input: CreateInviteBody,
 ): Promise<Result<{ invite: PublicInvite; token: string }, JacklineError>> {
-  if (actorRole === "delegated_admin") {
-    if (input.role === "full_admin") {
-      return err(new ForbiddenError("delegated_admin cannot invite full_admin"));
-    }
-    if (!actorTeam) {
-      return err(
-        new BadRequestError("delegated_admin must belong to a team to invite"),
-      );
-    }
-  }
+  const actorIsTeamAdmin = parseOrgRole(actorRole) === "team_admin";
+  // Team admins always invite into their own team.
+  const team = actorIsTeamAdmin ? actorTeam : (input.team ?? null);
 
-  // Delegated admins always invite into their own team.
-  const team =
-    actorRole === "delegated_admin"
-      ? actorTeam
-      : input.role === "delegated_admin"
-        ? (input.team ?? null)
-        : (input.team ?? null);
-
-  if (input.role === "delegated_admin" && !team) {
-    return err(new BadRequestError("delegated_admin invites require a team"));
+  const target = parseOrgRole(input.role);
+  if (!target) return err(new BadRequestError("Unknown role"));
+  if (target === "team_admin" && !team) {
+    return err(new BadRequestError("team admin invites require a team"));
   }
+  const allowed = canAssignRole(
+    policyActor(tenantId, actorRole, actorTeam, invitedByUserId),
+    target,
+    team,
+  );
+  if (allowed.isErr()) return err(allowed.error);
 
   const token = generateInviteToken();
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -420,13 +430,15 @@ async function listAdmins(
   >
 > {
   const conditions = [eq(memberships.tenantId, tenantId)];
-  if (actorRole === "delegated_admin") {
-    if (!actorTeam) {
-      return err(
-        new ForbiddenError("delegated_admin must belong to a team"),
-      );
-    }
-    conditions.push(eq(memberships.team, actorTeam));
+  const filter = scopeFilter(
+    policyActor(tenantId, actorRole, actorTeam),
+    "members:list_memberships",
+  );
+  if (filter.isErr()) return err(filter.error);
+  if (filter.value.kind === "team") {
+    conditions.push(eq(memberships.team, filter.value.team));
+  } else if (filter.value.kind === "own") {
+    return ok([]);
   }
 
   const rows = await db
