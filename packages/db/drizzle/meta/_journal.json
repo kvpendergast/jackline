@@ -183,6 +183,13 @@
       "when": 1796306191078,
       "tag": "0025_client_api_role_required",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796307210022,
+      "tag": "0026_downgrade_interactive_api_role",
+      "breakpoints": true
     }
   ]
 }
