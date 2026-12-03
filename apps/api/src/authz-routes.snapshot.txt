@@ -13,6 +13,7 @@ DELETE /api/v1/roles/:id                                 tenant permission tool_
 DELETE /api/v1/roles/:id/tools/:toolId                   tenant permission tool_roles:manage                         owner,admin
 DELETE /api/v1/secrets/:id                               tenant permission secrets:manage                            owner,admin
 DELETE /api/v1/servers/:id                               tenant permission servers:delete                            owner,admin
+DELETE /api/v1/settings/members/:membershipId            tenant permission members:remove                            owner,admin,team_admin
 DELETE /api/v1/tools/:id                                 tenant permission tools:delete                              owner,admin
 GET /.well-known/oauth-authorization-server              raw    public "RFC 8414 authorization server metadata"      -
 GET /agents/:handle/.well-known/agent-card.json          raw    public "A2A agent card for published agents"         -
@@ -75,6 +76,7 @@ PATCH /api/v1/platform/email                             tenant permission platf
 PATCH /api/v1/roles/:id                                  tenant permission tool_roles:manage                         owner,admin
 PATCH /api/v1/secrets/:id                                tenant permission secrets:manage                            owner,admin
 PATCH /api/v1/servers/:id                                tenant permission servers:update                            owner,admin
+PATCH /api/v1/settings/members/:membershipId             tenant permission members:update_role                       owner,admin,team_admin
 PATCH /api/v1/settings/sso                               tenant permission sso:manage                                owner
 PATCH /api/v1/tools/:id                                  tenant permission tools:update                              owner,admin
 POST /a2a/:handle                                        raw    public "A2A JSON-RPC ingress; authenticates with jka_ peer grant tokens" -
