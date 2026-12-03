@@ -69,6 +69,8 @@ const MEMBER: RoleGrants = {
 
 const TEAM_ADMIN_EXTRA: RoleGrants = {
   "members:read": "team",
+  // Full membership list (emails, roles, teams); admin tiers only.
+  "members:list_memberships": "team",
   "members:invite": "team",
   "members:update_role": "team",
   "members:remove": "team",

@@ -41,7 +41,7 @@ import {
   tenantQuotaMiddleware,
 } from "./lib/request/quotaMiddleware.js";
 import { routeKey } from "./lib/authz/routeAccess.js";
-import { shadowAuthz } from "./lib/authz/shadowAuthz.js";
+import { enforceAuthz } from "./lib/authz/enforceAuthz.js";
 
 const configResult = getConfig();
 if (configResult.isErr()) throw configResult.error;
@@ -193,19 +193,13 @@ tenantV1.use("*", tenantContextMiddleware);
 tenantV1.use("*", tenantQuotaMiddleware());
 for (const feature of tenantV1Features) {
   for (const { route, handler, access } of feature.routes) {
-    // Rollout step 1: declared permissions run in shadow (log-only) mode
-    // ahead of the route's existing guards; nothing new is denied.
-    const existing = route.middleware
-      ? Array.isArray(route.middleware)
-        ? route.middleware
-        : [route.middleware]
-      : [];
+    // Deny by default: the declared permission must be granted before the
+    // handler (and its service-level ownership checks) run.
     tenantV1.openapi(
       {
         ...route,
         middleware: [
-          shadowAuthz(routeKey(route.method, `/api/v1${route.path}`), access),
-          ...existing,
+          enforceAuthz(routeKey(route.method, `/api/v1${route.path}`), access),
         ],
       },
       handler,

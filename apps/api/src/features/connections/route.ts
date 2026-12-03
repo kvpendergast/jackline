@@ -17,7 +17,6 @@ import {
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
 import { PaginationQuerySchema } from "../../lib/http/pagination.js";
-import { requireAdmin } from "../../lib/request/requireAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const ConnectionIdParamSchema = z
@@ -254,7 +253,7 @@ const update = defineRoute({
   path: "/connections/{id}",
   permission: "connections:update_status",
   tags: ["Connections"],
-  summary: "Update connection status",
+  summary: "Update connection status (admin only)",
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -303,7 +302,6 @@ const attachRole = defineRoute({
   permission: "connections:assign_tool_roles",
   tags: ["Connections"],
   summary: "Attach a role to a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -332,7 +330,6 @@ const setRoles = defineRoute({
   permission: "connections:assign_tool_roles",
   tags: ["Connections"],
   summary: "Replace roles on a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -359,7 +356,6 @@ const detachRole = defineRoute({
   permission: "connections:assign_tool_roles",
   tags: ["Connections"],
   summary: "Detach a role from a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionRoleParamsSchema,
@@ -382,7 +378,6 @@ const attachToolOverride = defineRoute({
   permission: "connections:override_tools",
   tags: ["Connections"],
   summary: "Attach a tool override to a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -409,7 +404,6 @@ const setToolOverrides = defineRoute({
   permission: "connections:override_tools",
   tags: ["Connections"],
   summary: "Replace tool overrides on a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -436,7 +430,6 @@ const detachToolOverride = defineRoute({
   permission: "connections:override_tools",
   tags: ["Connections"],
   summary: "Detach a tool override from a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionToolOverrideParamsSchema,

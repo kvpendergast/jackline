@@ -12,7 +12,6 @@ import {
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
 import { PaginationQuerySchema } from "../../lib/http/pagination.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const RoleIdParamSchema = z
@@ -110,7 +109,6 @@ const create = defineRoute({
   permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Create a role",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {
@@ -157,7 +155,6 @@ const update = defineRoute({
   permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Update a role",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: RoleIdParamSchema,
@@ -184,7 +181,6 @@ const remove = defineRoute({
   permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Delete a role",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: RoleIdParamSchema,
@@ -207,7 +203,6 @@ const attachTool = defineRoute({
   permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Attach a tool to a role",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: RoleIdParamSchema,
@@ -234,7 +229,6 @@ const setTools = defineRoute({
   permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Replace the tools attached to a role",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: RoleIdParamSchema,
@@ -261,7 +255,6 @@ const detachTool = defineRoute({
   permission: "tool_roles:manage",
   tags: ["Roles"],
   summary: "Detach a tool from a role",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: RoleToolParamsSchema,

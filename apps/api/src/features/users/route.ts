@@ -11,7 +11,6 @@ import {
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
 import { PaginationQuerySchema } from "../../lib/http/pagination.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const UserIdParamSchema = z
@@ -79,7 +78,6 @@ const create = defineRoute({
   summary: "Create a service user and add them to the tenant",
   description:
     "Creates `user.kind = service` with a tenant membership (`member`). Humans sign up via `/signup`. Optional email; otherwise a synthetic unique email is assigned.",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {

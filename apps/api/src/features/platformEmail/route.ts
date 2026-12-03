@@ -6,7 +6,6 @@ import {
 } from "@jackline/shared";
 import { successEnvelopeSchema } from "../../lib/http/envelope.js";
 import { tenantScopedErrors } from "../../lib/http/errorResponses.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const PlatformEmailResponseSchema = successEnvelopeSchema(
@@ -41,7 +40,6 @@ const get = defineRoute({
   permission: "platform_email:manage",
   tags: ["Platform"],
   summary: "Get platform-wide outbound email connector settings",
-  middleware: [requireFullAdmin] as const,
   request: { headers: TenantIdHeaderSchema },
   responses: {
     200: {
@@ -60,7 +58,6 @@ const update = defineRoute({
   permission: "platform_email:manage",
   tags: ["Platform"],
   summary: "Update platform-wide outbound email connector settings",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {

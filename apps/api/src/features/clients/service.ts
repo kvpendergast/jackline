@@ -35,6 +35,8 @@ import {
   type PublicClient,
   JACKLINE_ACCESS_TOKEN_TTL_SECONDS,
 } from "@jackline/shared";
+import { scopeOf } from "../../lib/authz/actor.js";
+import type { ActorAuthz } from "../../lib/authz/teamScope.js";
 import { fromDbWriteError } from "../../lib/db/fromDbWriteError.js";
 import {
   decodeCreatedAtIdCursor,
@@ -208,17 +210,28 @@ async function ensureServiceActor(
   }
 }
 
+/** `own` for plain members, `team`/`tenant` for admin tiers. */
+function clientScope(
+  actor: ActorAuthz,
+  tenantId: string,
+  permission: "clients:create" | "clients:read" | "clients:update",
+) {
+  return scopeOf(actor, tenantId, permission) ?? "own";
+}
+
 async function create(
   log: Logger,
   tenantId: string,
-  actor: { userId: string; role: string },
+  actor: ActorAuthz,
   input: CreateClientInput,
 ): Promise<Result<PublicClient, JacklineError>> {
-  const isAdmin = actor.role === "full_admin" || actor.role === "delegated_admin";
-  const isFull = actor.role === "full_admin";
+  const isAdmin = clientScope(actor, tenantId, "clients:create") !== "own";
 
-  if (input.kind === "service" && !isFull) {
-    return err(new ForbiddenError("Only full_admin can create service clients"));
+  if (
+    input.kind === "service" &&
+    scopeOf(actor, tenantId, "members:create_service") === null
+  ) {
+    return err(new ForbiddenError("Only owners and admins can create service clients"));
   }
   if (!isAdmin && input.kind !== "interactive") {
     return err(new ForbiddenError("Members may only create interactive clients"));
@@ -268,11 +281,11 @@ async function create(
 async function list(
   log: Logger,
   tenantId: string,
-  actor: { userId: string; role: string },
+  actor: ActorAuthz,
   query: ListClientsQuery,
 ): Promise<Result<CursorPage<PublicClient>, JacklineError>> {
   const conditions = [eq(clients.tenantId, tenantId)];
-  const isAdmin = actor.role === "full_admin" || actor.role === "delegated_admin";
+  const isAdmin = clientScope(actor, tenantId, "clients:read") !== "own";
 
   if (!isAdmin) {
     // Own clients + org-managed (no owner)
@@ -333,7 +346,7 @@ async function list(
 
 async function assertCanManageClient(
   tenantId: string,
-  actor: { userId: string; role: string },
+  actor: ActorAuthz,
   clientId: string,
 ): Promise<Result<ClientRow, JacklineError>> {
   const [row] = await db
@@ -346,9 +359,9 @@ async function assertCanManageClient(
     return err(new NotFoundError("Client not found"));
   }
 
-  const isFull = actor.role === "full_admin";
-  const isAdmin =
-    actor.role === "full_admin" || actor.role === "delegated_admin";
+  const scope = clientScope(actor, tenantId, "clients:update");
+  const isFull = scope === "tenant";
+  const isAdmin = scope !== "own";
 
   if (isFull) return ok(row);
   if (row.ownerUserId === actor.userId) return ok(row);
@@ -360,7 +373,7 @@ async function assertCanManageClient(
 async function get(
   log: Logger,
   tenantId: string,
-  actor: { userId: string; role: string },
+  actor: ActorAuthz,
   clientId: string,
 ): Promise<Result<PublicClient, JacklineError>> {
   const [row] = await db
@@ -373,8 +386,7 @@ async function get(
     return err(new NotFoundError("Client not found"));
   }
 
-  const isAdmin =
-    actor.role === "full_admin" || actor.role === "delegated_admin";
+  const isAdmin = clientScope(actor, tenantId, "clients:read") !== "own";
   if (
     !isAdmin &&
     row.ownerUserId != null &&
@@ -390,7 +402,7 @@ async function get(
 async function update(
   log: Logger,
   tenantId: string,
-  actor: { userId: string; role: string },
+  actor: ActorAuthz,
   clientId: string,
   input: UpdateClientInput,
 ): Promise<Result<PublicClient, JacklineError>> {
@@ -401,12 +413,12 @@ async function update(
     return err(new BadRequestError("System clients cannot be renamed or retyped"));
   }
 
-  if (actor.role !== "full_admin") {
+  if (scopeOf(actor, tenantId, "clients:set_service_role") === null) {
     if (input.kind === "service") {
-      return err(new ForbiddenError("Only full_admin can set service clients"));
+      return err(new ForbiddenError("Only owners can set service clients"));
     }
     if (input.apiRole !== undefined || input.apiTeam !== undefined) {
-      return err(new ForbiddenError("Only full_admin can change API roles"));
+      return err(new ForbiddenError("Only owners can change API roles"));
     }
   }
 
@@ -460,7 +472,7 @@ async function update(
 async function remove(
   log: Logger,
   tenantId: string,
-  actor: { userId: string; role: string },
+  actor: ActorAuthz,
   clientId: string,
 ): Promise<Result<PublicClient, JacklineError>> {
   const existing = await assertCanManageClient(tenantId, actor, clientId);

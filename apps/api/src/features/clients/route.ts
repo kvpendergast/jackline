@@ -14,7 +14,6 @@ import {
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
 import { PaginationQuerySchema } from "../../lib/http/pagination.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const ClientIdParamSchema = z
@@ -201,7 +200,6 @@ const rotateCredentials = defineRoute({
   summary: "Mint or rotate OAuth2 client credentials",
   description:
     "Only service clients can hold client_credentials. The client_secret is shown once. Existing access tokens for this client are revoked.",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ClientIdParamSchema,
@@ -230,7 +228,6 @@ const revokeCredentials = defineRoute({
   summary: "Revoke OAuth2 client credentials",
   description:
     "Clears the client_secret and revokes outstanding access tokens for this client.",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ClientIdParamSchema,
