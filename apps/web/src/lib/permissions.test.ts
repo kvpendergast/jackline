@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ROLES_FOR_TEST, subjectFor } from "./permissions.fixtures.js";
-import { assignableRoles, canWith, roleLabel } from "./permissions.js";
+import { assignableClientRoles, assignableRoles, canWith, roleLabel } from "./permissions.js";
 
 describe("canWith", () => {
   it("owner can do tenant-wide things, member cannot", () => {
@@ -61,3 +61,24 @@ describe("canWith", () => {
     assert.deepEqual(assignableRoles({ ...base, role: "member", team: null }), []);
   });
 });
+
+describe("assignableClientRoles", () => {
+  it("matches assignableRoles, and lets members choose member", () => {
+    const base = { userId: "u1" };
+    assert.deepEqual(assignableClientRoles({ ...base, role: "owner", team: null }), [
+      "owner",
+      "admin",
+      "team_admin",
+      "member",
+    ]);
+    assert.deepEqual(assignableClientRoles({ ...base, role: "admin", team: null }), [
+      "admin",
+      "team_admin",
+      "member",
+    ]);
+    assert.deepEqual(assignableClientRoles({ ...base, role: "member", team: null }), [
+      "member",
+    ]);
+  });
+});
+

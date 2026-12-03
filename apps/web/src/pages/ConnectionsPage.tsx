@@ -354,6 +354,7 @@ function CreateConnectionForm({
         const createdClient = await jacklineApi.createClient(tenantId, {
           name: newClientName.trim(),
           kind: "interactive",
+          apiRole: "member",
           ownerUserId: isAdmin ? null : user.id,
         });
         resolvedClientId = createdClient.id;

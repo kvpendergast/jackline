@@ -35,7 +35,8 @@ import {
   type PublicClient,
   JACKLINE_ACCESS_TOKEN_TTL_SECONDS,
 } from "@jackline/shared";
-import { scopeOf } from "../../lib/authz/actor.js";
+import { canAssignRole, parseOrgRole } from "@jackline/authz";
+import { scopeOf, toActor } from "../../lib/authz/actor.js";
 import type { ActorAuthz } from "../../lib/authz/teamScope.js";
 import { fromDbWriteError } from "../../lib/db/fromDbWriteError.js";
 import {
@@ -48,6 +49,9 @@ import {
 export type CreateClientInput = {
   name: string;
   kind: ClientKind;
+  /** Role assumed by client_credentials tokens. Required; no default. */
+  apiRole: MembershipRole;
+  apiTeam?: string | null | undefined;
   /** Member owner; admins may set on behalf of a user. */
   ownerUserId?: string | null | undefined;
   /** MCP OAuth registration mode (interactive clients). Defaults to static. */
@@ -69,6 +73,42 @@ export type RotateClientCredentialsInput = {
   apiRole?: MembershipRole | undefined;
   apiTeam?: string | null | undefined;
 };
+
+function teamForApiRole(role: MembershipRole, team: string | null): string | null {
+  return role === "owner" || role === "admin" ? null : team;
+}
+
+/**
+ * Whether `actor` may give a client `apiRole`. Mirrors `canAssignRole`,
+ * except a member may set `member` (their own level) so they can still
+ * create interactive clients, whose apiRole is unused until mint.
+ */
+function assertCanGrantApiRole(
+  actor: ActorAuthz,
+  tenantId: string,
+  apiRole: MembershipRole,
+  apiTeam: string | null,
+): Result<{ role: MembershipRole; team: string | null }, JacklineError> {
+  const role = parseOrgRole(apiRole);
+  if (!role) return err(new BadRequestError("Unknown role"));
+  const team = teamForApiRole(role, apiTeam);
+  if (role === "team_admin" && !team) {
+    return err(
+      new BadRequestError("apiTeam is required when apiRole is team_admin"),
+    );
+  }
+  if (parseOrgRole(actor.role) === "member") {
+    if (role !== "member") {
+      return err(new ForbiddenError(`You cannot grant a client the ${role} role`));
+    }
+    return ok({ role, team });
+  }
+  const may = canAssignRole(toActor(actor, tenantId), role, team);
+  if (may.isErr()) {
+    return err(new ForbiddenError(`You cannot grant a client the ${role} role`));
+  }
+  return ok({ role, team });
+}
 
 function timingSafeEqualHex(a: string, b: string): boolean {
   try {
@@ -255,6 +295,14 @@ async function create(
     );
   }
 
+  const granted = assertCanGrantApiRole(
+    actor,
+    tenantId,
+    input.apiRole,
+    input.apiTeam ?? null,
+  );
+  if (granted.isErr()) return err(granted.error);
+
   try {
     const [row] = await db
       .insert(clients)
@@ -264,6 +312,8 @@ async function create(
         tenantId,
         ownerUserId,
         registrationType,
+        apiRole: granted.value.role,
+        apiTeam: granted.value.team,
       })
       .returning();
 
@@ -428,8 +478,20 @@ async function update(
 
   if (input.name !== undefined) patch.name = input.name;
   if (input.kind !== undefined) patch.kind = input.kind;
-  if (input.apiRole !== undefined) patch.apiRole = input.apiRole;
-  if (input.apiTeam !== undefined) patch.apiTeam = input.apiTeam;
+  if (input.apiRole !== undefined || input.apiTeam !== undefined) {
+    const currentRole = MembershipRoleSchema.parse(existing.value.apiRole);
+    const granted = assertCanGrantApiRole(
+      actor,
+      tenantId,
+      input.apiRole ?? currentRole,
+      input.apiTeam !== undefined
+        ? input.apiTeam
+        : (existing.value.apiTeam ?? null),
+    );
+    if (granted.isErr()) return err(granted.error);
+    patch.apiRole = granted.value.role;
+    patch.apiTeam = granted.value.team;
+  }
 
   try {
     const [row] = await db
@@ -502,6 +564,7 @@ async function remove(
 async function rotateCredentials(
   log: Logger,
   tenantId: string,
+  actor: ActorAuthz,
   clientId: string,
   input: RotateClientCredentialsInput = {},
 ): Promise<Result<MintedClientCredentials, JacklineError>> {
@@ -523,18 +586,22 @@ async function rotateCredentials(
     );
   }
 
-  const apiRole = input.apiRole ?? MembershipRoleSchema.parse(client.apiRole);
-  const apiTeam =
-    input.apiTeam !== undefined ? input.apiTeam : (client.apiTeam ?? null);
+  const granted = assertCanGrantApiRole(
+    actor,
+    tenantId,
+    input.apiRole ?? MembershipRoleSchema.parse(client.apiRole),
+    input.apiTeam !== undefined ? input.apiTeam : (client.apiTeam ?? null),
+  );
+  if (granted.isErr()) return err(granted.error);
+  const { role: apiRole, team: apiTeam } = granted.value;
 
-  if (apiRole === "team_admin" && !apiTeam) {
-    return err(
-      new BadRequestError("apiTeam is required when apiRole is team_admin"),
-    );
-  }
-
-  const actor = await ensureServiceActor(tenantId, client, apiRole, apiTeam);
-  if (actor.isErr()) return err(actor.error);
+  const serviceActor = await ensureServiceActor(
+    tenantId,
+    client,
+    apiRole,
+    apiTeam,
+  );
+  if (serviceActor.isErr()) return err(serviceActor.error);
 
   const config = getConfig();
   if (config.isErr()) return err(config.error);
@@ -549,7 +616,7 @@ async function rotateCredentials(
       clientSecretRotatedAt: now,
       apiRole,
       apiTeam,
-      serviceUserId: actor.value.userId,
+      serviceUserId: serviceActor.value.userId,
       updatedAt: now,
     })
     .where(and(eq(clients.id, clientId), eq(clients.tenantId, tenantId)))

@@ -4,7 +4,7 @@ import {
   ClientKindSchema,
   ClientRegistrationTypeSchema,
   cursorPageSchema,
-  MembershipRoleSchema,
+  MembershipRoleInputSchema,
   MintedClientCredentialsSchema,
   PublicClientSchema,
 } from "@jackline/shared";
@@ -36,6 +36,9 @@ const CreateClientBodySchema = z
   .strictObject({
     name: z.string().min(1),
     kind: ClientKindSchema,
+    /** Required. Must be a role the caller can assign. */
+    apiRole: MembershipRoleInputSchema,
+    apiTeam: z.string().trim().min(1).max(100).nullable().optional(),
     ownerUserId: z.string().min(1).nullable().optional(),
     registrationType: ClientRegistrationTypeSchema.optional(),
   })
@@ -45,8 +48,8 @@ const UpdateClientBodySchema = z
   .strictObject({
     name: z.string().min(1).optional(),
     kind: ClientKindSchema.optional(),
-    apiRole: MembershipRoleSchema.optional(),
-    apiTeam: z.string().min(1).nullable().optional(),
+    apiRole: MembershipRoleInputSchema.optional(),
+    apiTeam: z.string().trim().min(1).max(100).nullable().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, {
     message: "At least one field is required",
@@ -70,8 +73,8 @@ const MintedCredentialsResponseSchema = successEnvelopeSchema(
 
 const RotateCredentialsBodySchema = z
   .strictObject({
-    apiRole: MembershipRoleSchema.optional(),
-    apiTeam: z.string().min(1).nullable().optional(),
+    apiRole: MembershipRoleInputSchema.optional(),
+    apiTeam: z.string().trim().min(1).max(100).nullable().optional(),
   })
   .openapi("RotateClientCredentialsBody");
 
@@ -104,6 +107,7 @@ const create = defineRoute({
   permission: "clients:create",
   tags: ["Clients"],
   summary: "Create a client (members: own interactive; admins: any)",
+  description: "apiRole is required and must be a role the caller can grant (`canAssignRole`). There is no default.",
   request: {
     headers: TenantIdHeaderSchema,
     body: {
