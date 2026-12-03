@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { assignableRoles, roleLabel } from "@/lib/permissions";
 import { Field, FieldSelect } from "@/components/jackline/FormBits";
+import { MembersPanel } from "@/components/jackline/MembersPanel";
 import { PageHeader, MonoId } from "@/components/jackline/PageHeader";
 import { KindBadge } from "@/components/jackline/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -104,7 +105,7 @@ export function SettingsPage() {
       ...(canChat ? ([["chat", "Chat"]] as const) : []),
       ...(canEmail ? ([["email", "Email"]] as const) : []),
       ["invites", "Invites"],
-      ["admins", "Admins"],
+      ["admins", "Members"],
     ] as const
   );
 
@@ -212,39 +213,14 @@ export function SettingsPage() {
       ) : null}
 
       {tab === "admins" ? (
-        <section className="border border-border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">
-                  User
-                </TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">
-                  Role
-                </TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">
-                  Team
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {admins.map((row) => (
-                <TableRow key={row.membershipId}>
-                  <TableCell>
-                    <div className="font-medium">{row.name}</div>
-                    <div className="text-xs text-muted-foreground">{row.email}</div>
-                  </TableCell>
-                  <TableCell>
-                    <KindBadge kind={row.role} />
-                  </TableCell>
-                  <TableCell className="font-mono text-[12px] text-muted-foreground">
-                    {row.team ?? "—"}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </section>
+        <MembersPanel
+          members={admins}
+          onNotice={(message) => {
+            setError(null);
+            setInfo(message);
+          }}
+          onChanged={load}
+        />
       ) : null}
     </div>
   );
