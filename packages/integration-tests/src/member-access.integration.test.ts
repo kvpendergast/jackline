@@ -104,7 +104,7 @@ describe("member access: connections and audit log", () => {
     const mcpClient = await admin.client.api<{ id: string }>("/api/v1/clients", {
       method: "POST",
       tenantId,
-      body: JSON.stringify({ name: `member-access-${Date.now()}`, kind: "interactive" }),
+      body: JSON.stringify({ name: `member-access-${Date.now()}`, kind: "interactive", apiRole: "member" }),
     });
 
     const own = async (actor: Actor) =>

@@ -40,6 +40,15 @@ export type SignupResult = {
   membership: { id: string; role: string; userId: string; tenantId: string };
 };
 
+export type RemovedMemberResult = {
+  membershipId: string;
+  userId: string;
+  connectionsDisabled: number;
+  gatewayTokensRevoked: number;
+  oauthTokensRevoked: number;
+  sessionsEnded: boolean;
+};
+
 export const jacklineApi = {
   signup: (body: SignupInput) =>
     api<SignupResult>("/api/v1/signup", { method: "POST", body }),
@@ -285,6 +294,8 @@ export const jacklineApi = {
     body: {
       name: string;
       kind: ClientKind;
+      apiRole: string;
+      apiTeam?: string | null;
       ownerUserId?: string | null;
       registrationType?: ClientRegistrationType;
     },
@@ -579,6 +590,28 @@ export const jacklineApi = {
         team: string | null;
       }>;
     }>("/api/v1/settings/admins", { tenantId }),
+
+  updateMemberRole: (
+    tenantId: string,
+    membershipId: string,
+    body: { role: string; team?: string | null },
+  ) =>
+    api<{
+      membershipId: string;
+      userId: string;
+      role: string;
+      team: string | null;
+    }>(`/api/v1/settings/members/${membershipId}`, {
+      tenantId,
+      method: "PATCH",
+      body,
+    }),
+
+  removeMember: (tenantId: string, membershipId: string) =>
+    api<RemovedMemberResult>(`/api/v1/settings/members/${membershipId}`, {
+      tenantId,
+      method: "DELETE",
+    }),
 
   acceptInvite: (token: string) =>
     api<import("@jackline/shared").PublicInvite>("/api/v1/invites/accept", {

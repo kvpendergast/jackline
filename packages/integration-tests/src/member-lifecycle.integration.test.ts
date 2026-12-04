@@ -231,7 +231,7 @@ describe("member lifecycle", () => {
       const mcpClient = await owner.client.api<{ id: string }>("/api/v1/clients", {
         method: "POST",
         tenantId,
-        body: JSON.stringify({ name: `lifecycle-${Date.now()}`, kind: "interactive" }),
+        body: JSON.stringify({ name: `lifecycle-${Date.now()}`, kind: "interactive", apiRole: "member" }),
       });
       const connection = await victim.client.api<{ id: string }>("/api/v1/connections", {
         method: "POST",
