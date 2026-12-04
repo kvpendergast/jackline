@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   MeCurrentContextSchema,
   PublicMembershipSchema,
@@ -39,9 +40,10 @@ export const MeResponseSchema = successEnvelopeSchema(
   "MeResponse",
 );
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/me",
+  selfService: "Caller's own user and membership contexts; no tenant selected",
   tags: ["Auth"],
   summary: "Current user and membership contexts",
   description:

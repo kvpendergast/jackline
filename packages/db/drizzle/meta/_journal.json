@@ -169,6 +169,27 @@
       "when": 1795703595314,
       "tag": "0023_pretty_zodiak",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796271829922,
+      "tag": "0024_owner_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796306191078,
+      "tag": "0025_client_api_role_required",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796307210022,
+      "tag": "0026_downgrade_interactive_api_role",
+      "breakpoints": true
     }
   ]
 }

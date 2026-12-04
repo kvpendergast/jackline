@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { assignableRoles, roleLabel } from "@/lib/permissions";
 import { Field, FieldSelect } from "@/components/jackline/FormBits";
+import { MembersPanel } from "@/components/jackline/MembersPanel";
 import { PageHeader, MonoId } from "@/components/jackline/PageHeader";
 import { KindBadge } from "@/components/jackline/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -28,9 +30,13 @@ import { EMAIL_CONNECTOR_PRESETS } from "@jackline/shared";
 type Tab = "sso" | "scim" | "chat" | "email" | "invites" | "admins";
 
 export function SettingsPage() {
-  const { tenantId, membership } = useAuth();
-  const isFullAdmin = membership?.role === "full_admin";
-  const [tab, setTab] = useState<Tab>(isFullAdmin ? "sso" : "invites");
+  const { tenantId, membership, user, can, scopeOf } = useAuth();
+  const canSso = can("sso:manage");
+  const canScim = can("scim:manage");
+  const canChat = can("chat_settings:manage");
+  const canEmail = can("platform_email:manage");
+  const tenantWideInvites = scopeOf("members:invite") === "tenant";
+  const [tab, setTab] = useState<Tab>(canSso ? "sso" : "invites");
   const [sso, setSso] = useState<PublicSsoConfig | null>(null);
   const [invites, setInvites] = useState<PublicInvite[]>([]);
   const [admins, setAdmins] = useState<
@@ -55,7 +61,7 @@ export function SettingsPage() {
     ]);
     setInvites(invitePage.items);
     setAdmins(adminPage.items);
-    if (isFullAdmin) {
+    if (canSso) {
       setSso(await jacklineApi.getSsoConfig(tenantId));
     } else {
       setSso(null);
@@ -63,10 +69,13 @@ export function SettingsPage() {
   }
 
   useEffect(() => {
-    if (!isFullAdmin && (tab === "sso" || tab === "scim")) {
-      setTab("invites");
-    }
-  }, [isFullAdmin, tab]);
+    const hidden =
+      (tab === "sso" && !canSso) ||
+      (tab === "scim" && !canScim) ||
+      (tab === "chat" && !canChat) ||
+      (tab === "email" && !canEmail);
+    if (hidden) setTab("invites");
+  }, [canSso, canScim, canChat, canEmail, tab]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,20 +96,16 @@ export function SettingsPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, isFullAdmin]);
+  }, [tenantId, canSso]);
 
   const tabs = (
     [
-      ...(isFullAdmin
-        ? ([
-            ["sso", "SSO / OIDC"],
-            ["scim", "SCIM"],
-            ["chat", "Chat"],
-            ["email", "Email"],
-          ] as const)
-        : []),
+      ...(canSso ? ([["sso", "SSO / OIDC"]] as const) : []),
+      ...(canScim ? ([["scim", "SCIM"]] as const) : []),
+      ...(canChat ? ([["chat", "Chat"]] as const) : []),
+      ...(canEmail ? ([["email", "Email"]] as const) : []),
       ["invites", "Invites"],
-      ["admins", "Admins"],
+      ["admins", "Members"],
     ] as const
   );
 
@@ -110,8 +115,8 @@ export function SettingsPage() {
         eyebrow="Organization"
         title="Settings"
         description={
-          isFullAdmin
-            ? "SSO, SCIM, Chat model, platform email, invites, and membership roles (full_admin / delegated_admin / member)."
+          tenantWideInvites
+            ? "SSO, SCIM, Chat model, platform email, invites, and membership roles (owner / admin / team admin / member)."
             : `Team-scoped invites and membership for ${membership?.team ?? "your team"}.`
         }
       />
@@ -184,18 +189,20 @@ export function SettingsPage() {
         />
       ) : null}
 
-      {tab === "chat" && isFullAdmin ? (
+      {tab === "chat" && canChat ? (
         <ChatSettingsForm onError={setError} onSaved={setInfo} />
       ) : null}
 
-      {tab === "email" && isFullAdmin ? (
+      {tab === "email" && canEmail ? (
         <PlatformEmailSettingsForm onError={setError} onSaved={setInfo} />
       ) : null}
 
       {tab === "invites" ? (
         <InvitesPanel
           invites={invites}
-          isFullAdmin={isFullAdmin}
+          tenantWide={tenantWideInvites}
+          actorRole={membership?.role ?? "member"}
+          actorUserId={user?.id ?? ""}
           actorTeam={membership?.team ?? null}
           onCreated={async (message) => {
             setInfo(message);
@@ -206,39 +213,14 @@ export function SettingsPage() {
       ) : null}
 
       {tab === "admins" ? (
-        <section className="border border-border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">
-                  User
-                </TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">
-                  Role
-                </TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">
-                  Team
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {admins.map((row) => (
-                <TableRow key={row.membershipId}>
-                  <TableCell>
-                    <div className="font-medium">{row.name}</div>
-                    <div className="text-xs text-muted-foreground">{row.email}</div>
-                  </TableCell>
-                  <TableCell>
-                    <KindBadge kind={row.role} />
-                  </TableCell>
-                  <TableCell className="font-mono text-[12px] text-muted-foreground">
-                    {row.team ?? "—"}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </section>
+        <MembersPanel
+          members={admins}
+          onNotice={(message) => {
+            setError(null);
+            setInfo(message);
+          }}
+          onChanged={load}
+        />
       ) : null}
     </div>
   );
@@ -362,13 +344,13 @@ function SsoForm({
           value={autoJoinRole}
           onChange={(e) =>
             setAutoJoinRole(
-              e.target.value as "full_admin" | "delegated_admin" | "member",
+              e.target.value as "admin" | "team_admin" | "member",
             )
           }
         >
-          <option value="member">member</option>
-          <option value="delegated_admin">delegated_admin</option>
-          <option value="full_admin">full_admin</option>
+          <option value="member">Member</option>
+          <option value="team_admin">Team admin</option>
+          <option value="admin">Admin</option>
         </select>
       </Field>
       <label className="flex items-center gap-2 text-sm">
@@ -441,13 +423,17 @@ function ScimPanel({
 
 function InvitesPanel({
   invites,
-  isFullAdmin,
+  tenantWide,
+  actorRole,
+  actorUserId,
   actorTeam,
   onCreated,
   onError,
 }: {
   invites: PublicInvite[];
-  isFullAdmin: boolean;
+  tenantWide: boolean;
+  actorRole: string;
+  actorUserId: string;
   actorTeam: string | null;
   onCreated: (message: string) => Promise<void>;
   onError: (message: string) => void;
@@ -467,7 +453,7 @@ function InvitesPanel({
       const result = await jacklineApi.createInvite(tenantId, {
         email,
         role,
-        team: isFullAdmin ? team.trim() || null : actorTeam,
+        team: tenantWide ? team.trim() || null : actorTeam,
       });
       setMintedToken(result.token);
       setEmail("");
@@ -499,15 +485,17 @@ function InvitesPanel({
             value={role}
             onChange={(e) => setRole(e.target.value as CreateInviteBody["role"])}
           >
-            <option value="member">member</option>
-            <option value="delegated_admin">delegated_admin</option>
-            {isFullAdmin ? (
-              <option value="full_admin">full_admin</option>
-            ) : null}
+            {[...assignableRoles({ userId: actorUserId, role: actorRole, team: actorTeam })]
+              .reverse()
+              .map((r) => (
+                <option key={r} value={r}>
+                  {roleLabel(r)}
+                </option>
+              ))}
           </FieldSelect>
         </Field>
-        {isFullAdmin ? (
-          <Field label="Team (required for delegated_admin)" htmlFor="invite-team">
+        {tenantWide ? (
+          <Field label="Team (required for team admin)" htmlFor="invite-team">
             <Input
               id="invite-team"
               value={team}

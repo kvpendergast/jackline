@@ -228,12 +228,12 @@ async function dcrRegister(
 }
 
 describe("CLI OAuth login → Jackline API user tokens", () => {
-  /** Tenant A owner (full_admin). */
+  /** Tenant A owner (owner). */
   let client: ApiClient;
   let tenantId: string;
   let tenantSlug: string;
   let email: string;
-  /** Second user: full_admin of tenant B, `member` of tenant A. */
+  /** Second user: owner of tenant B, `member` of tenant A. */
   let memberClient: ApiClient;
   let memberTenantSlug: string;
 
@@ -293,7 +293,7 @@ describe("CLI OAuth login → Jackline API user tokens", () => {
     assert.equal(me.status, 200, JSON.stringify(me.body));
     assert.equal(me.body.data.user.email, email);
     assert.equal(me.body.data.current.tenantId, tenantId);
-    assert.equal(me.body.data.current.role, "full_admin");
+    assert.equal(me.body.data.current.role, "owner");
     assert.equal(me.body.data.current.authMethod, "oauth_authorization_code");
     assert.equal(me.body.data.mcpUrl, `${client.gatewayUrl}/mcp`);
     assert.equal(me.body.data.memberships.length, 1);

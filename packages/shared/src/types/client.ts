@@ -1,5 +1,5 @@
 import z from "zod";
-import { MembershipRoleSchema } from "./membership.js";
+import { MembershipRoleInputSchema, MembershipRoleSchema } from "./membership.js";
 
 export const ClientKindSchema = z.enum(["interactive", "service"]);
 
@@ -43,7 +43,7 @@ export const MintedClientCredentialsSchema = z.strictObject({
 });
 
 export const RotateClientCredentialsBodySchema = z.strictObject({
-  apiRole: MembershipRoleSchema.optional(),
+  apiRole: MembershipRoleInputSchema.optional(),
   apiTeam: z.string().min(1).nullable().optional(),
 });
 

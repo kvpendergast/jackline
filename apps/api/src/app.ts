@@ -40,6 +40,8 @@ import {
   ipQuotaMiddleware,
   tenantQuotaMiddleware,
 } from "./lib/request/quotaMiddleware.js";
+import { routeKey } from "./lib/authz/routeAccess.js";
+import { enforceAuthz } from "./lib/authz/enforceAuthz.js";
 
 const configResult = getConfig();
 if (configResult.isErr()) throw configResult.error;
@@ -190,8 +192,18 @@ const tenantV1 = createJacklineApp();
 tenantV1.use("*", tenantContextMiddleware);
 tenantV1.use("*", tenantQuotaMiddleware());
 for (const feature of tenantV1Features) {
-  for (const { route, handler } of feature.routes) {
-    tenantV1.openapi(route, handler);
+  for (const { route, handler, access } of feature.routes) {
+    // Deny by default: the declared permission must be granted before the
+    // handler (and its service-level ownership checks) run.
+    tenantV1.openapi(
+      {
+        ...route,
+        middleware: [
+          enforceAuthz(routeKey(route.method, `/api/v1${route.path}`), access),
+        ],
+      },
+      handler,
+    );
   }
 }
 v1.route("/", tenantV1);

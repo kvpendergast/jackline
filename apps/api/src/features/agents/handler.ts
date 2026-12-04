@@ -2,11 +2,23 @@ import type { RouteHandler } from "@hono/zod-openapi";
 import type { JacklineEnv } from "../../lib/http/env.js";
 import { okEnvelope } from "../../lib/http/envelope.js";
 import { agentRoutes } from "./route.js";
-import { agentServices } from "./service.js";
+import { agentServices, type AgentActor } from "./service.js";
+
+function actorFrom(ctx: JacklineEnv["Variables"]["tenantContext"]): AgentActor {
+  return {
+    userId: ctx.auth.userId,
+    role: ctx.auth.membership.role,
+    team: ctx.auth.membership.team,
+    log: ctx.log,
+    requestId: ctx.requestId,
+  };
+}
 
 const list: RouteHandler<typeof agentRoutes.list, JacklineEnv> = async (c) => {
-  const { auth } = c.get("tenantContext");
-  const result = await agentServices.listAgents(auth.tenantId, auth.userId);
+  const ctx = c.get("tenantContext");
+  const { auth } = ctx;
+  const { scope } = c.req.valid("query");
+  const result = await agentServices.listAgents(auth.tenantId, actorFrom(ctx), scope);
   if (result.isErr()) throw result.error;
   return c.json(okEnvelope(result.value), 200);
 };
@@ -26,9 +38,9 @@ const create: RouteHandler<typeof agentRoutes.create, JacklineEnv> = async (
 };
 
 const get: RouteHandler<typeof agentRoutes.get, JacklineEnv> = async (c) => {
-  const { auth } = c.get("tenantContext");
+  const ctx = c.get("tenantContext");
   const { id } = c.req.valid("param");
-  const result = await agentServices.getAgent(auth.tenantId, auth.userId, id);
+  const result = await agentServices.getAgent(ctx.auth.tenantId, actorFrom(ctx), id);
   if (result.isErr()) throw result.error;
   return c.json(okEnvelope(result.value), 200);
 };
@@ -81,20 +93,20 @@ const publish: RouteHandler<typeof agentRoutes.publish, JacklineEnv> = async (
 };
 
 const pause: RouteHandler<typeof agentRoutes.pause, JacklineEnv> = async (c) => {
-  const { auth } = c.get("tenantContext");
+  const ctx = c.get("tenantContext");
   const { id } = c.req.valid("param");
-  const result = await agentServices.pauseAgent(auth.tenantId, auth.userId, id);
+  const result = await agentServices.pauseAgent(ctx.auth.tenantId, actorFrom(ctx), id);
   if (result.isErr()) throw result.error;
   return c.json(okEnvelope(result.value), 200);
 };
 
 const listKnocks: RouteHandler<typeof agentRoutes.listKnocks, JacklineEnv> =
   async (c) => {
-    const { auth } = c.get("tenantContext");
+    const ctx = c.get("tenantContext");
     const { id } = c.req.valid("param");
     const result = await agentServices.listKnocks(
-      auth.tenantId,
-      auth.userId,
+      ctx.auth.tenantId,
+      actorFrom(ctx),
       id,
     );
     if (result.isErr()) throw result.error;
@@ -135,11 +147,11 @@ const listTrustGrants: RouteHandler<
   typeof agentRoutes.listTrustGrants,
   JacklineEnv
 > = async (c) => {
-  const { auth } = c.get("tenantContext");
+  const ctx = c.get("tenantContext");
   const { id } = c.req.valid("param");
   const result = await agentServices.listTrustGrants(
-    auth.tenantId,
-    auth.userId,
+    ctx.auth.tenantId,
+    actorFrom(ctx),
     id,
   );
   if (result.isErr()) throw result.error;
@@ -254,11 +266,11 @@ const revokeTrustGrant: RouteHandler<
   typeof agentRoutes.revokeTrustGrant,
   JacklineEnv
 > = async (c) => {
-  const { auth } = c.get("tenantContext");
+  const ctx = c.get("tenantContext");
   const { id } = c.req.valid("param");
   const result = await agentServices.revokeTrustGrant(
-    auth.tenantId,
-    auth.userId,
+    ctx.auth.tenantId,
+    actorFrom(ctx),
     id,
   );
   if (result.isErr()) throw result.error;

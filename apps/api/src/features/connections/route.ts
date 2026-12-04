@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   ConnectionStatusSchema,
   ConnectionToolOverrideTypeSchema,
@@ -16,7 +17,6 @@ import {
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
 import { PaginationQuerySchema } from "../../lib/http/pagination.js";
-import { requireAdmin } from "../../lib/request/requireAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const ConnectionIdParamSchema = z
@@ -136,9 +136,10 @@ const UpstreamCredentialsResponseSchema = successEnvelopeSchema(
   "UpstreamCredentialsResponse",
 );
 
-const listEffectiveTools = createRoute({
+const listEffectiveTools = defineRoute({
   method: "get",
   path: "/connections/{id}/effective-tools",
+  permission: "connections:read",
   tags: ["Connections"],
   summary: "List effective tools for a connection (roles + overrides, deny wins)",
   request: {
@@ -157,9 +158,10 @@ const listEffectiveTools = createRoute({
   },
 });
 
-const listUpstreamCredentials = createRoute({
+const listUpstreamCredentials = defineRoute({
   method: "get",
   path: "/connections/{id}/upstream-credentials",
+  permission: "connections:read",
   tags: ["Connections"],
   summary:
     "List upstream credential readiness for the connection subject across active servers",
@@ -179,9 +181,10 @@ const listUpstreamCredentials = createRoute({
   },
 });
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/connections",
+  permission: "connections:read",
   tags: ["Connections"],
   summary: "List connections for the active tenant",
   request: {
@@ -199,9 +202,10 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/connections",
+  permission: "connections:create",
   tags: ["Connections"],
   summary: "Create a connection (client + user)",
   request: {
@@ -222,9 +226,10 @@ const create = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/connections/{id}",
+  permission: "connections:read",
   tags: ["Connections"],
   summary: "Get a connection (includes roleIds and toolOverrides)",
   request: {
@@ -243,11 +248,12 @@ const get = createRoute({
   },
 });
 
-const update = createRoute({
+const update = defineRoute({
   method: "patch",
   path: "/connections/{id}",
+  permission: "connections:update_status",
   tags: ["Connections"],
-  summary: "Update connection status",
+  summary: "Update connection status (admin only)",
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -268,9 +274,10 @@ const update = createRoute({
   },
 });
 
-const remove = createRoute({
+const remove = defineRoute({
   method: "delete",
   path: "/connections/{id}",
+  permission: "connections:delete",
   tags: ["Connections"],
   summary: "Delete a connection",
   request: {
@@ -289,12 +296,12 @@ const remove = createRoute({
   },
 });
 
-const attachRole = createRoute({
+const attachRole = defineRoute({
   method: "post",
   path: "/connections/{id}/roles",
+  permission: "connections:assign_tool_roles",
   tags: ["Connections"],
   summary: "Attach a role to a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -317,12 +324,12 @@ const attachRole = createRoute({
   },
 });
 
-const setRoles = createRoute({
+const setRoles = defineRoute({
   method: "put",
   path: "/connections/{id}/roles",
+  permission: "connections:assign_tool_roles",
   tags: ["Connections"],
   summary: "Replace roles on a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -343,12 +350,12 @@ const setRoles = createRoute({
   },
 });
 
-const detachRole = createRoute({
+const detachRole = defineRoute({
   method: "delete",
   path: "/connections/{id}/roles/{roleId}",
+  permission: "connections:assign_tool_roles",
   tags: ["Connections"],
   summary: "Detach a role from a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionRoleParamsSchema,
@@ -365,12 +372,12 @@ const detachRole = createRoute({
   },
 });
 
-const attachToolOverride = createRoute({
+const attachToolOverride = defineRoute({
   method: "post",
   path: "/connections/{id}/tool-overrides",
+  permission: "connections:override_tools",
   tags: ["Connections"],
   summary: "Attach a tool override to a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -391,12 +398,12 @@ const attachToolOverride = createRoute({
   },
 });
 
-const setToolOverrides = createRoute({
+const setToolOverrides = defineRoute({
   method: "put",
   path: "/connections/{id}/tool-overrides",
+  permission: "connections:override_tools",
   tags: ["Connections"],
   summary: "Replace tool overrides on a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionIdParamSchema,
@@ -417,12 +424,12 @@ const setToolOverrides = createRoute({
   },
 });
 
-const detachToolOverride = createRoute({
+const detachToolOverride = defineRoute({
   method: "delete",
   path: "/connections/{id}/tool-overrides/{toolId}",
+  permission: "connections:override_tools",
   tags: ["Connections"],
   summary: "Detach a tool override from a connection",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ConnectionToolOverrideParamsSchema,
@@ -454,9 +461,10 @@ const GatewayCredentialResponseSchema = successEnvelopeSchema(
   "GatewayCredentialResponse",
 );
 
-const mintCredential = createRoute({
+const mintCredential = defineRoute({
   method: "post",
   path: "/connections/{id}/credentials",
+  permission: "connection_credentials:create",
   tags: ["Connections"],
   summary: "Mint a gateway bearer token for a connection (plaintext returned once)",
   request: {
@@ -479,9 +487,10 @@ const mintCredential = createRoute({
   },
 });
 
-const listCredentials = createRoute({
+const listCredentials = defineRoute({
   method: "get",
   path: "/connections/{id}/credentials",
+  permission: "connection_credentials:read",
   tags: ["Connections"],
   summary: "List gateway credentials for a connection (metadata only)",
   request: {
@@ -500,9 +509,10 @@ const listCredentials = createRoute({
   },
 });
 
-const revokeCredential = createRoute({
+const revokeCredential = defineRoute({
   method: "delete",
   path: "/connections/{id}/credentials/{secretId}",
+  permission: "connection_credentials:revoke",
   tags: ["Connections"],
   summary: "Revoke a gateway credential",
   request: {
@@ -522,9 +532,10 @@ const revokeCredential = createRoute({
 });
 
 
-const setMemberToolEnabled = createRoute({
+const setMemberToolEnabled = defineRoute({
   method: "post",
   path: "/connections/{id}/member-tools/{toolId}",
+  permission: "connections:toggle_tools",
   tags: ["Connections"],
   summary: "Enable or disable an admin-granted tool on your connection",
   request: {

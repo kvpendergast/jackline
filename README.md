@@ -21,12 +21,12 @@ Clients (Cursor, Claude Code, internal agents) connect to Jackline as an MCP ser
 | Signup lock after first org | Done — public Better Auth email signup closed; org create still allowed in `multi` |
 | Request context + structured logging | Done |
 | Admin UI (`@jackline/web`) | Steel Lattice; Dashboard, Settings, Chat drawer, Servers quick-add catalog, connections, access requests, audit |
-| In-product Chat | TanStack AI on the API; tools via existing `/mcp` gateway; Settings → Chat (full_admin) |
+| In-product Chat | TanStack AI on the API; tools via existing `/mcp` gateway; Settings → Chat (owner or admin) |
 | Connector presets | Linear, Notion, Atlassian, Google Workspace, Google Cloud (full remote MCP list), Google APIs, GitHub, Sentry, Robinhood Trading/Banking, Instacart |
 | MCP gateway (`@jackline/gateway`) | Streamable HTTP `/mcp`, policy filter, proxy, audit; upstream Zod schemas |
 | Tool sync | `POST /servers/:id/sync-tools` stores description + inputSchema |
 | Upstream auth | `api_key` + `oauth` (access token, client credentials, refresh); mTLS deferred |
-| Identity | OIDC SSO (Better Auth genericOAuth), SCIM Users, invites, team-scoped `delegated_admin` |
+| Identity | OIDC SSO (Better Auth genericOAuth), SCIM Users, invites, team-scoped `team_admin` |
 | Custom API / OpenAPI | `kind: api` HTTP proxy + OpenAPI JSON import via `docsUrl` |
 | Audit trail | Gateway writes allow/deny/upstream_error with optional request/response JSON; A2A peer calls tagged `a2a.peer` |
 | A2A agents | MVP — publish agent, knock/trust `jka_`, hosted tool execution, audit; see [docs](apps/docs/pages/a2a-agents.mdx) |
@@ -249,7 +249,7 @@ Expect `200` with:
     "memberships": [
       {
         "id": "...",
-        "role": "full_admin",
+        "role": "owner",
         "tenant": { "id": "...", "name": "...", "slug": "..." }
       }
     ]
@@ -261,7 +261,7 @@ Without cookies, `/me` returns `401` `UNAUTHORIZED`.
 
 ### Servers (tenant-scoped)
 
-Use a membership `tenant.id` from `/me` as `X-Jackline-Tenant-Id`. Mutations require `full_admin`.
+Use a membership `tenant.id` from `/me` as `X-Jackline-Tenant-Id`. Mutations require an owner or admin role.
 
 ```bash
 TENANT_ID='…' # from /me → data.memberships[0].tenant.id
@@ -298,7 +298,7 @@ New servers start as `status: pending`, `health: unknown`. `health` is gateway-o
 
 ### Tools (tenant-scoped)
 
-Tools belong to a server. Mutations require `full_admin`. Names are unique per `(tenant, server)`.
+Tools belong to a server. Mutations require an owner or admin role. Names are unique per `(tenant, server)`.
 
 ```bash
 # Create (default status: needs_review)
@@ -342,7 +342,7 @@ curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/roles
 
 ### Users (tenant-scoped)
 
-List members of the active tenant. Create **service** users (non-interactive subjects for Connections) as `full_admin`. Humans still come from `/signup`. Service users get a `member` membership; optional email, otherwise a synthetic unique address is assigned.
+List members of the active tenant. Create **service** users (non-interactive subjects for Connections) as an owner or admin. Humans still come from `/signup`. Service users get a `member` membership; optional email, otherwise a synthetic unique address is assigned.
 
 ```bash
 curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/users \
@@ -362,7 +362,7 @@ Jackline front-door registrations: `interactive` (human harnesses) or `service` 
 curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/clients \
   -H 'content-type: application/json' \
   -H "X-Jackline-Tenant-Id: $TENANT_ID" \
-  -d '{"name":"cursor","kind":"interactive"}' | jq .
+  -d '{"name":"cursor","kind":"interactive","apiRole":"member"}' | jq .
 
 # GET /api/v1/clients?kind=interactive
 # GET|PATCH|DELETE /api/v1/clients/:id
@@ -377,7 +377,7 @@ curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/clien
 curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/clients \
   -H 'content-type: application/json' \
   -H "X-Jackline-Tenant-Id: $TENANT_ID" \
-  -d '{"name":"ci-bot","kind":"service"}' | jq .
+  -d '{"name":"ci-bot","kind":"service","apiRole":"member"}' | jq .
 
 CLIENT_ID='…'
 curl -sS -b /tmp/jackline-cookies.txt -X POST \
@@ -473,7 +473,7 @@ curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/secre
     "serverId": "'"$SERVER_ID"'"
   }' | jq .
 
-# GET  /api/v1/secrets/:id/value   (decrypt; full_admin)
+# GET  /api/v1/secrets/:id/value   (decrypt; owner or admin)
 # GET|PATCH|DELETE /api/v1/secrets/:id
 ```
 
@@ -495,7 +495,7 @@ curl -sS -b /tmp/jackline-cookies.txt "http://127.0.0.1:8080/api/v1/audit-events
 - Error: `{ "success": false, "error": { "code", "message", "details?" } }`
 - List endpoints return cursor pages: `{ items, nextCursor }` (`limit` + optional `cursor` query)
 - `/me` returns **all** memberships for the session user (client chooses active tenant later)
-- Signup creates Better Auth user + Jackline tenant + `full_admin` membership
+- Signup creates Better Auth user + Jackline tenant + `owner` membership
 - Tenant-scoped routes run `tenantContextMiddleware` (`X-Jackline-Tenant-Id` + membership)
 - Admin-only routes also declare `middleware: [requireFullAdmin]` on the route (Express-style)
 

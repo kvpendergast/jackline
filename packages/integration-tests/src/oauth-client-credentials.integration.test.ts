@@ -17,6 +17,7 @@ describe("OAuth client_credentials", () => {
       body: JSON.stringify({
         name: `integration-api-client-${Date.now()}`,
         kind: "service",
+        apiRole: "member",
       }),
     });
 

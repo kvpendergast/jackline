@@ -113,15 +113,18 @@ export async function provisionInteractiveMcpAccess(
     body: JSON.stringify({
       name: `integration-client-${suffix}`,
       kind: "interactive",
+      apiRole: "member",
     }),
   });
 
-  const users = await client.api<{ items: { id: string }[] }>(
-    "/api/v1/users?limit=50",
-    { tenantId },
-  );
-  const userId = users.data.items[0]?.id;
-  if (!userId) throw new Error("no tenant user for connection subject");
+  // The connection's subject is the acting user: gateway tokens can only be
+  // minted on your own connection.
+  const sessionRes = await fetch(`${client.apiUrl}/api/auth/get-session`, {
+    headers: { Cookie: client.cookieHeader(), Accept: "application/json" },
+  });
+  const session = (await sessionRes.json()) as { user?: { id?: string } } | null;
+  const userId = session?.user?.id;
+  if (!userId) throw new Error("no session user for connection subject");
 
   const connection = await client.api<{ id: string }>("/api/v1/connections", {
     method: "POST",

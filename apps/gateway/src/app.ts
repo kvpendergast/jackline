@@ -131,7 +131,7 @@ app.use("/mcp", async (c, next) => {
         reason: ErrorCode.RATE_LIMITED,
         requestId: gatewayContext.requestId,
         latencyMs: Date.now() - started,
-        responseBody: {
+        details: {
           code: cause.code,
           retryAfterSeconds: cause.retryAfterSeconds,
         },

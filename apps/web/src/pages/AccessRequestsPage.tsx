@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ADMIN_CONSOLE_PERMISSION } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import type { PublicAccessRequest, PublicServer, PublicTool } from "@jackline/shared";
 import { useAuth } from "@/components/auth-provider";
@@ -8,10 +9,8 @@ import { ApiError } from "@/lib/api";
 import { jacklineApi } from "@/lib/jackline-api";
 
 export function AccessRequestsPage() {
-  const { tenantId, membership, user } = useAuth();
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const { tenantId, user, can } = useAuth();
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
   const [items, setItems] = useState<PublicAccessRequest[]>([]);
   const [servers, setServers] = useState<PublicServer[]>([]);
   const [tools, setTools] = useState<PublicTool[]>([]);

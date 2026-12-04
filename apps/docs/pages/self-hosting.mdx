@@ -200,6 +200,22 @@ Each MCP `tools/call` becomes one trace. It covers the gateway request, auth, th
 
 The GCP VM recipe (`deploy/compose.otel.yml`) already runs a collector that forwards traces to Cloud Trace. See the [README](https://github.com/kvpendergast/jackline#tracing-opentelemetry) for the span reference.
 
+## Audit log
+
+Every MCP tool call through the gateway writes an audit row: tool, connection, user, outcome, error code and latency. Owners and admins see the tenant's audit log (team admins see their team's events); members see only their own events.
+
+By default the gateway does **not** store tool arguments or upstream results; the row keeps payload sizes and the upstream `isError` flag instead. To capture raw payloads for debugging, set on the gateway:
+
+```bash
+JACKLINE_AUDIT_CAPTURE_PAYLOADS=true
+```
+
+Captured payloads are truncated to 32k characters, can contain user data (email bodies, documents), and are shown to owners and admins only (team admins and members never see them). Rows written while capture was on keep their payloads after you turn it off.
+
+### Platform operators (multi-tenant)
+
+In `JACKLINE_TENANCY=multi`, deployment-wide settings such as outbound email can only be changed by platform operators, listed by email in `JACKLINE_PLATFORM_ADMINS` (comma-separated, e.g. `ops@example.com`). Organization roles never grant this. In single-tenant installs the organization's owner is the operator and the variable is ignored.
+
 ## Local development (no Docker)
 
 ```bash
