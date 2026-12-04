@@ -111,8 +111,8 @@ export async function createJacklineMcpServer(
                   : proxied.error.message,
                 requestId: ctx.requestId,
                 latencyMs,
-                requestArgs,
-                responseBody: {
+                toolArgs: requestArgs,
+                details: {
                   isError: true,
                   message: proxied.error.message,
                   code: proxied.error.code,
@@ -154,8 +154,8 @@ export async function createJacklineMcpServer(
               reason: ctx.auditReason,
               requestId: ctx.requestId,
               latencyMs,
-              requestArgs,
-              responseBody: proxied.value,
+              toolArgs: requestArgs,
+              toolResult: proxied.value,
             });
 
             return proxied.value;

@@ -23,7 +23,12 @@ import {
 } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import { jacklineApi } from "@/lib/jackline-api";
-import { JACKLINE_CHAT_SYSTEM_KEY, type ClientKind, type ClientRegistrationType, type PublicClient } from "@jackline/shared";
+import {
+  assignableClientRoles,
+  roleLabel,
+  roleNeedsTeam,
+} from "@/lib/permissions";
+import { JACKLINE_CHAT_SYSTEM_KEY, type ClientKind, type ClientRegistrationType, type MembershipRole, type PublicClient } from "@jackline/shared";
 
 export function ClientsPage() {
   const { tenantId } = useAuth();
@@ -233,21 +238,36 @@ function CreateClientForm({
   onCreated: () => Promise<void>;
   onError: (message: string) => void;
 }) {
-  const { tenantId } = useAuth();
+  const { tenantId, user, membership } = useAuth();
+  const roleOptions = assignableClientRoles({
+    userId: user?.id ?? "",
+    role: membership?.role ?? "member",
+    team: membership?.team ?? null,
+  });
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ClientKind>("interactive");
+  const [apiRole, setApiRole] = useState<MembershipRole>(roleOptions.includes("member") ? "member" : (roleOptions[0] ?? "member"));
+  const [apiTeam, setApiTeam] = useState(membership?.team ?? "");
   const [registrationType, setRegistrationType] =
     useState<ClientRegistrationType>("static");
   const [busy, setBusy] = useState(false);
+  const needsTeam = roleNeedsTeam(apiRole);
+  const teamLocked = membership?.role === "team_admin";
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!tenantId) return;
+    if (apiRole === "team_admin" && !apiTeam.trim()) {
+      onError("Team is required for the team admin role");
+      return;
+    }
     setBusy(true);
     try {
       await jacklineApi.createClient(tenantId, {
         name,
         kind,
+        apiRole,
+        ...(needsTeam ? { apiTeam: apiTeam.trim() || null } : {}),
         ...(kind === "interactive" ? { registrationType } : {}),
       });
       await onCreated();
@@ -278,6 +298,39 @@ function CreateClientForm({
           <option value="service">service (OAuth2 API)</option>
         </FieldSelect>
       </Field>
+      <Field label="API role" htmlFor="client-api-role">
+        <FieldSelect
+          id="client-api-role"
+          required
+          value={apiRole}
+          onChange={(e) => setApiRole(e.target.value as MembershipRole)}
+        >
+          {roleOptions.map((role) => (
+            <option key={role} value={role}>
+              {roleLabel(role)}
+            </option>
+          ))}
+        </FieldSelect>
+      </Field>
+      {needsTeam ? (
+        <Field
+          label={apiRole === "team_admin" ? "Team (required)" : "Team"}
+          htmlFor="client-api-team"
+        >
+          <Input
+            id="client-api-team"
+            value={apiTeam}
+            disabled={teamLocked}
+            required={apiRole === "team_admin"}
+            onChange={(e) => setApiTeam(e.target.value)}
+            placeholder="e.g. platform"
+          />
+        </Field>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Owners and admins apply to the whole organization, so they have no team.
+        </p>
+      )}
       {kind === "interactive" ? (
         <Field label="Registration type">
           <FieldSelect

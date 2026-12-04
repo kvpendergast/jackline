@@ -11,7 +11,7 @@ The Jackline Admin API (`/api/v1`) supports two auth modes on the **same routes*
 
 ## OAuth2 client credentials
 
-1. Create a **service** client in the admin UI (Clients) or via the API.
+1. Create a **service** client in the admin UI (Clients) or via the API. `apiRole` is required — there is no default — and must be a role you can grant (`member`, `team_admin`, `admin`, or `owner`).
 2. Mint credentials: `POST /api/v1/clients/{id}/credentials` (session required). Store `client_secret` — it is shown once.
 3. Exchange for an access token:
 

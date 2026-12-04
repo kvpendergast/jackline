@@ -8,7 +8,15 @@
  * OWASP's least-privilege guidance and GitHub/Stripe permission catalogs.
  */
 export const RESOURCES = {
-  members: ["read", "read_directory", "invite", "update_role", "remove", "create_service"],
+  members: [
+    "read",
+    "read_directory",
+    "list_memberships",
+    "invite",
+    "update_role",
+    "remove",
+    "create_service",
+  ],
   invites: ["read", "create", "revoke"],
   connections: [
     "read",

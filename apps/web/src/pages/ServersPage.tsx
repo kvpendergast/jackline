@@ -39,7 +39,9 @@ import { ApiError } from "@/lib/api";
 import { jacklineApi } from "@/lib/jackline-api";
 
 export function ServersPage() {
-  const { tenantId } = useAuth();
+  const { tenantId, can } = useAuth();
+  const canSeeOAuthApps = can("oauth_apps:read");
+  const canManageOAuthApps = can("oauth_apps:manage");
   const [items, setItems] = useState<PublicServer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -69,11 +71,13 @@ export function ServersPage() {
     if (!tenantId) return;
     const [allServers, apps] = await Promise.all([
       jacklineApi.listAllServers(tenantId),
-      jacklineApi
-        .listOAuthApps(tenantId)
-        .then((r) => r.items)
-        // Non-admins / older APIs: the selector is simply empty.
-        .catch(() => [] as PublicOAuthApp[]),
+      canSeeOAuthApps
+        ? jacklineApi
+            .listOAuthApps(tenantId)
+            .then((r) => r.items)
+            // Older APIs: the selector is simply empty.
+            .catch(() => [] as PublicOAuthApp[])
+        : Promise.resolve([] as PublicOAuthApp[]),
     ]);
     setItems(allServers);
     setOauthApps(apps);
@@ -292,10 +296,11 @@ export function ServersPage() {
         </Table>
       </section>
 
-      {tenantId ? (
+      {tenantId && canSeeOAuthApps ? (
         <OAuthAppsSection
           tenantId={tenantId}
           apps={oauthApps}
+          canManage={canManageOAuthApps}
           onChanged={load}
           onError={(m) => {
             setInfo(null);

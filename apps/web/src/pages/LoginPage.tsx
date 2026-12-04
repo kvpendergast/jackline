@@ -363,7 +363,7 @@ export function SignupPage() {
   return (
     <AuthScreen
       title="Create organization"
-      subtitle="Spin up a tenant and the first full_admin."
+      subtitle="Spin up a tenant and its first owner."
       footer={
         <>
           Already have an account?{" "}

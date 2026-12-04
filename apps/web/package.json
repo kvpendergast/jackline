@@ -16,11 +16,12 @@
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.2.8",
     "@fontsource/ibm-plex-mono": "^5.2.7",
+    "@jackline/authz": "workspace:*",
     "@jackline/shared": "workspace:*",
     "@tanstack/ai-client": "^0.24.0",
     "@tanstack/ai-react": "^0.20.0",
     "@tanstack/markdown": "^0.0.13",
-    "better-auth": "^1.7.28",
+    "better-auth": "^1.7.29",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.525.0",

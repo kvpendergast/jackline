@@ -7,7 +7,6 @@ import {
 } from "@jackline/shared";
 import { successEnvelopeSchema } from "../../lib/http/envelope.js";
 import { tenantScopedErrors } from "../../lib/http/errorResponses.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const SessionResponseSchema = successEnvelopeSchema(
@@ -42,7 +41,6 @@ const getSettings = defineRoute({
   permission: "chat_settings:read",
   tags: ["Chat"],
   summary: "Get Chat LLM settings",
-  middleware: [requireFullAdmin] as const,
   request: { headers: TenantIdHeaderSchema },
   responses: {
     200: {
@@ -59,7 +57,6 @@ const updateSettings = defineRoute({
   permission: "chat_settings:manage",
   tags: ["Chat"],
   summary: "Set Chat LLM provider, model, and API key",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {

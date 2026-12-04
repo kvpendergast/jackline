@@ -12,6 +12,8 @@ import {
 } from "@jackline/db";
 import {
   BadRequestError,
+  ForbiddenError,
+  GATEWAY_TOKEN_KIND,
   JacklineError,
   NotFoundError,
   SetupError,
@@ -19,6 +21,7 @@ import {
   type PublicSecret,
   type SecretValue,
 } from "@jackline/shared";
+import { writeControlPlaneAudit } from "../../lib/audit/controlPlane.js";
 import { fromDbWriteError } from "../../lib/db/fromDbWriteError.js";
 import {
   decodeCreatedAtIdCursor,
@@ -319,6 +322,7 @@ async function reveal(
   log: Logger,
   tenantId: string,
   secretId: string,
+  actor: { userId: string; requestId: string },
 ): Promise<Result<SecretValue, JacklineError>> {
   const [row] = await db
     .select()
@@ -328,6 +332,29 @@ async function reveal(
 
   if (!row) {
     return err(new NotFoundError("Secret not found"));
+  }
+
+  // M6: only shared (server-level) secrets can be revealed. User-bound
+  // upstream credentials and Jackline gateway tokens act as someone else.
+  const userBound =
+    row.userId !== null ||
+    row.connectionId !== null ||
+    row.upstreamAccountId !== null ||
+    row.kind === GATEWAY_TOKEN_KIND;
+  if (userBound) {
+    await writeControlPlaneAudit(log, {
+      tenantId,
+      requestId: actor.requestId,
+      action: "secrets.reveal",
+      outcome: "deny",
+      subjectUserId: actor.userId,
+      reason: `secret ${secretId} kind ${row.kind}: user-bound secrets cannot be revealed`,
+    });
+    return err(
+      new ForbiddenError(
+        "User-bound credentials and gateway tokens cannot be revealed",
+      ),
+    );
   }
 
   const boxResult = getSecretBox();
@@ -351,7 +378,18 @@ async function reveal(
   );
   if (decrypted.isErr()) return err(decrypted.error);
 
-  log.info({ secretId, tenantId }, "Secret.services.reveal");
+  await writeControlPlaneAudit(log, {
+    tenantId,
+    requestId: actor.requestId,
+    action: "secrets.reveal",
+    outcome: "allow",
+    subjectUserId: actor.userId,
+    reason: `secret ${secretId} kind ${row.kind}`,
+  });
+  log.info(
+    { secretId, tenantId, actorUserId: actor.userId },
+    "Secret.services.reveal",
+  );
   return ok({ value: new TextDecoder().decode(decrypted.value) });
 }
 

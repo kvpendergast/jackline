@@ -85,8 +85,17 @@ export const agentRoutes = {
     path: "/agents",
     permission: "agents:read",
     tags: ["Agents"],
-    summary: "List my agents",
-    request: { headers: TenantIdHeaderSchema },
+    summary: "List my agents (or, with scope=managed, agents I can oversee)",
+    request: {
+      headers: TenantIdHeaderSchema,
+      query: z.object({
+        scope: z.enum(["own", "managed"]).optional().openapi({
+          param: { name: "scope", in: "query" },
+          description:
+            "managed: agents of members in your scope (owners/admins: tenant, team admins: team) for the kill switch",
+        }),
+      }),
+    },
     responses: {
       200: {
         content: { "application/json": { schema: AgentListResponseSchema } },

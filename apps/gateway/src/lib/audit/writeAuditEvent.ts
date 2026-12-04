@@ -1,9 +1,12 @@
 import type { Logger } from "pino";
 import { db, auditEvents, type AuditOutcome } from "@jackline/db";
+import { getConfig } from "@jackline/shared";
+import {
+  buildAuditPayloadColumns,
+  type AuditPayloadInput,
+} from "./auditPayload.js";
 
-const MAX_JSON_CHARS = 32_000;
-
-export type WriteAuditEventInput = {
+export type WriteAuditEventInput = AuditPayloadInput & {
   tenantId: string;
   connectionId: string;
   clientId: string;
@@ -15,24 +18,12 @@ export type WriteAuditEventInput = {
   reason: string | null;
   requestId: string;
   latencyMs: number;
-  requestArgs?: unknown;
-  responseBody?: unknown;
 };
 
-function truncateJson(value: unknown): unknown {
-  if (value === undefined) return null;
-  try {
-    const raw = JSON.stringify(value);
-    if (raw === undefined) return null;
-    if (raw.length <= MAX_JSON_CHARS) return JSON.parse(raw) as unknown;
-    return {
-      truncated: true,
-      preview: raw.slice(0, MAX_JSON_CHARS),
-      originalBytes: raw.length,
-    };
-  } catch {
-    return { unserializable: true, preview: String(value).slice(0, 500) };
-  }
+function capturePayloadsEnabled(): boolean {
+  return getConfig()
+    .map((config) => config.JACKLINE_AUDIT_CAPTURE_PAYLOADS)
+    .unwrapOr(false);
 }
 
 /** Best-effort insert — never throws to the tool-call path. */
@@ -40,26 +31,28 @@ export async function writeAuditEvent(
   log: Logger,
   input: WriteAuditEventInput,
 ): Promise<void> {
+  const { toolArgs: _args, toolResult: _result, details: _details, ...meta } =
+    input;
+  const payload = buildAuditPayloadColumns(input, capturePayloadsEnabled());
   try {
     await db.insert(auditEvents).values({
-      tenantId: input.tenantId,
-      connectionId: input.connectionId,
-      clientId: input.clientId,
-      userId: input.userId,
-      toolId: input.toolId,
-      toolName: input.toolName,
-      serverId: input.serverId,
-      outcome: input.outcome,
-      reason: input.reason,
-      requestId: input.requestId,
-      latencyMs: input.latencyMs,
-      requestArgs: truncateJson(input.requestArgs ?? null),
-      responseBody: truncateJson(input.responseBody ?? null),
+      tenantId: meta.tenantId,
+      connectionId: meta.connectionId,
+      clientId: meta.clientId,
+      userId: meta.userId,
+      toolId: meta.toolId,
+      toolName: meta.toolName,
+      serverId: meta.serverId,
+      outcome: meta.outcome,
+      reason: meta.reason,
+      requestId: meta.requestId,
+      latencyMs: meta.latencyMs,
+      requestArgs: payload.requestArgs,
+      responseBody: payload.responseBody,
     });
   } catch (cause) {
     // Tool arguments and upstream responses can hold user data or tokens, so
     // they are left out of the log line (the audit row is what failed).
-    const { requestArgs: _args, responseBody: _body, ...meta } = input;
     log.error({ err: cause, ...meta }, "writeAuditEvent failed");
   }
 }

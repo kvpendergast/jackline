@@ -36,7 +36,6 @@ const updateSettings: RouteHandler<
   const result = await chatServices.updateSettings(
     log,
     auth.tenantId,
-    { userId: auth.userId, role: auth.membership.role },
     body,
   );
   if (result.isErr()) throw result.error;

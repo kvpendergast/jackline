@@ -28,9 +28,12 @@ const get: RouteHandler<typeof Secret.routes.get, JacklineEnv> = async (c) => {
 };
 
 const reveal: RouteHandler<typeof Secret.routes.reveal, JacklineEnv> = async (c) => {
-  const { auth, log } = c.get("tenantContext");
+  const { auth, log, requestId } = c.get("tenantContext");
   const { id } = c.req.valid("param");
-  const result = await Secret.services.reveal(log, auth.tenantId, id);
+  const result = await Secret.services.reveal(log, auth.tenantId, id, {
+    userId: auth.userId,
+    requestId,
+  });
   if (result.isErr()) throw result.error;
   return c.json(okEnvelope(result.value), 200);
 };

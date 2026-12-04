@@ -11,7 +11,6 @@ import {
   notFoundError,
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const OAuthAppIdParamSchema = z
@@ -68,7 +67,6 @@ const create = defineRoute({
   permission: "oauth_apps:manage",
   tags: ["OAuth apps"],
   summary: "Create a shared OAuth app (client secret is write-only)",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {
@@ -96,7 +94,6 @@ const createFromServer = defineRoute({
   tags: ["OAuth apps"],
   summary:
     "Save a server's own OAuth client id + secret as a shared app and link the server to it",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     body: {
@@ -142,7 +139,6 @@ const update = defineRoute({
   tags: ["OAuth apps"],
   summary:
     "Update a shared OAuth app; pass clientSecret to rotate it for every linked server",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: OAuthAppIdParamSchema,
@@ -172,7 +168,6 @@ const remove = defineRoute({
   tags: ["OAuth apps"],
   summary:
     "Delete a shared OAuth app (refused while servers use it unless detach=true)",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: OAuthAppIdParamSchema,

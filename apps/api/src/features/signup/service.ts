@@ -113,7 +113,7 @@ async function createOrganizationForUser(
       .values({
         userId: existingUser.id,
         tenantId: tenant.id,
-        role: "full_admin",
+        role: "owner",
       })
       .returning();
 
@@ -152,7 +152,7 @@ async function createOrganizationForUser(
         id: membership.id,
         userId: membership.userId,
         tenantId: membership.tenantId,
-        role: membership.role as "full_admin",
+        role: membership.role as "owner",
         team: membership.team,
       },
     });

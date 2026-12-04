@@ -103,6 +103,7 @@ const rotateCredentials: RouteHandler<
   const result = await Client.services.rotateCredentials(
     log,
     auth.tenantId,
+    actorFrom(auth),
     id,
     body,
   );

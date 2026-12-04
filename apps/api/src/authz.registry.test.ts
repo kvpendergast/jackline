@@ -4,22 +4,19 @@
  * 1. Every route actually mounted on the app has exactly one access
  *    declaration (`defineRoute` field or `RAW_ROUTES` entry), and every
  *    declaration is mounted.
- * 2. A snapshot of route → access, plus the shadow-mode diff between today's
- *    guards and the declared permission for each legacy role. Any change shows
- *    up in review. Regenerate with `UPDATE_AUTHZ_SNAPSHOT=1 pnpm --filter
+ * 2. A snapshot of route → access, plus which org roles each permission
+ *    route admits (what enforcement now does). Any change shows up in review. Regenerate with `UPDATE_AUTHZ_SNAPSHOT=1 pnpm --filter
  *    @jackline/api test`.
  */
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { grantFor, isPermission } from "@jackline/authz";
+import { ORG_ROLES, grantFor, isPermission } from "@jackline/authz";
 import { loadConfig } from "@jackline/shared";
 import type { RouteAccess } from "./lib/authz/routeAccess.js";
 import { routeKey, toRouteAccess } from "./lib/authz/routeAccess.js";
 import type { AppSlice } from "./lib/feature.js";
-import { requireAdmin } from "./lib/request/requireAdmin.js";
-import { requireFullAdmin } from "./lib/request/requireFullAdmin.js";
 
 // Importing the app needs a parsed config; nothing connects at import time.
 const config = loadConfig({
@@ -38,15 +35,7 @@ const { publicV1Features, rootFeatures, tenantV1Features } = await import(
 const { RAW_ROUTES } = await import("./rawRoutes.js");
 
 type Group = "root" | "public" | "tenant" | "raw";
-type Guard = "none" | "requireAdmin" | "requireFullAdmin";
-type Declared = { key: string; group: Group; access: RouteAccess; guard: Guard };
-
-function guardOf(middleware: unknown): Guard {
-  const list = Array.isArray(middleware) ? middleware : middleware ? [middleware] : [];
-  if (list.includes(requireFullAdmin)) return "requireFullAdmin";
-  if (list.includes(requireAdmin)) return "requireAdmin";
-  return "none";
-}
+type Declared = { key: string; group: Group; access: RouteAccess };
 
 function fromSlices(slices: AppSlice[], prefix: string, group: Group): Declared[] {
   return slices.flatMap((slice) =>
@@ -54,7 +43,6 @@ function fromSlices(slices: AppSlice[], prefix: string, group: Group): Declared[
       key: routeKey(route.method, `${prefix}${route.path}`),
       group,
       access,
-      guard: guardOf(route.middleware),
     })),
   );
 }
@@ -67,7 +55,6 @@ const declared: Declared[] = [
     key: routeKey(method, path),
     group: "raw" as const,
     access: toRouteAccess(access),
-    guard: "none" as const,
   })),
 ];
 
@@ -83,52 +70,27 @@ function describeAccess(access: RouteAccess): string {
   return `${access.kind} "${access.reason}"`;
 }
 
-/** Legacy stored roles and what today's guard lets through. */
-const LEGACY = [
-  { role: "full_admin", team: null, guards: ["none", "requireAdmin", "requireFullAdmin"] },
-  { role: "delegated_admin", team: "team-a", guards: ["none", "requireAdmin"] },
-  { role: "member", team: null, guards: ["none"] },
-] as const;
-
-function shadowDiff(): { wouldDeny: string[]; guardStricter: string[] } {
-  const wouldDeny: string[] = [];
-  const guardStricter: string[] = [];
-  for (const route of declared) {
-    if (route.group !== "tenant" || route.access.kind !== "permission") continue;
-    for (const legacy of LEGACY) {
-      const actor = {
-        userId: "u",
-        tenantId: "t",
-        role: legacy.role,
-        team: legacy.team,
-        // Matches shadowAuthz in single-tenant mode.
-        platformOperator: legacy.role === "full_admin",
-      };
-      const guardAllows = (legacy.guards as readonly string[]).includes(route.guard);
-      const policyAllows = grantFor(actor, route.access.permission) !== null;
-      const line = `${legacy.role.padEnd(16)} ${route.key}  ${route.access.permission}`;
-      if (guardAllows && !policyAllows) wouldDeny.push(line);
-      if (!guardAllows && policyAllows) guardStricter.push(line);
-    }
-  }
-  return { wouldDeny: wouldDeny.sort(), guardStricter: guardStricter.sort() };
+/** Which roles a permission route admits at all (function-level; object scope is checked in services). */
+function admits(route: Declared): string {
+  if (route.access.kind !== "permission") return "-";
+  const permission = route.access.permission;
+  return ORG_ROLES.filter(
+    (role) =>
+      grantFor(
+        { userId: "u", tenantId: "t", role, team: role === "team_admin" ? "team-a" : null },
+        permission,
+      ) !== null,
+  ).join(",");
 }
 
 function renderSnapshot(): string {
   const routes = [...declared]
     .sort((a, b) => a.key.localeCompare(b.key))
-    .map((r) => `${r.key.padEnd(56)} ${r.group.padEnd(6)} ${r.guard.padEnd(16)} ${describeAccess(r.access)}`);
-  const { wouldDeny, guardStricter } = shadowDiff();
+    .map((r) => `${r.key.padEnd(56)} ${r.group.padEnd(6)} ${describeAccess(r.access).padEnd(52)} ${admits(r)}`);
   return [
     "# Route access snapshot (generated by authz.registry.test.ts; do not edit by hand)",
-    "# METHOD path | group | current guard | declared access",
+    "# METHOD path | group | declared access | roles admitted by the permission (owner, admin, team_admin, member)",
     ...routes,
-    "",
-    "# Shadow would-deny: today's guard allows, declared permission denies (logged as authz.shadow.wouldDeny)",
-    ...wouldDeny,
-    "",
-    "# Guard stricter than policy: today's guard denies, declared permission allows (must be reconciled before enforcement)",
-    ...guardStricter,
     "",
   ].join("\n");
 }
