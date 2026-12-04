@@ -28,7 +28,7 @@
     "@jackline/shared": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.22",
+    "hono": "^4.13.23",
     "neverthrow": "^8.2.0",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
