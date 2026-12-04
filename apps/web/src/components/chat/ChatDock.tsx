@@ -92,7 +92,7 @@ function ChatTranscript({
   messages,
   isLoading,
 }: {
-  messages: UIMessage[];
+  messages: ReadonlyArray<UIMessage>;
   isLoading: boolean;
 }) {
   const lastId = messages.at(-1)?.id;
@@ -218,7 +218,7 @@ function ChatPanel({
   isFullAdmin: boolean;
   session: PublicChatSession | null;
   sessionError: string | null;
-  messages: UIMessage[];
+  messages: ReadonlyArray<UIMessage>;
   sendMessage: (text: string) => Promise<void>;
   isLoading: boolean;
   stop: () => void;
@@ -464,8 +464,12 @@ function ChatDockInner({ tenantId }: { tenantId: string }) {
     [tenantId],
   );
 
+  // Chat is ephemeral (no stored threads yet): one thread id per mount.
+  const [threadId] = useState(() => crypto.randomUUID());
+
   const { messages, sendMessage, isLoading, stop, error } = useChat({
     connection,
+    threadId,
   });
 
   useEffect(() => {
