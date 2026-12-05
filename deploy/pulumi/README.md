@@ -151,26 +151,82 @@ The topic and function are created on every VM `pulumi up`. The `gcp.billing.Bud
 
 **Before the first apply**, two one-time steps, both run by a **project owner** (not CI). The deploy SA never gets `roles/resourcemanager.projectIamAdmin` or `roles/iam.roleAdmin`, so it cannot grant itself or anyone else project roles. Pulumi creates no project-level IAM or custom roles for the shutoff; it references what the owner creates below by name/email and puts every other binding on the resource it protects (the VM instance, the function's Cloud Run service, the Artifact Registry repository, the source bucket, and the service accounts).
 
-**1. Roles for the deploy SA** (it already has Compute, Cloud SQL, and service-account admin):
+**1. Custom role for the deploy SA.** Do not grant the predefined admin roles (`roles/pubsub.admin`, `roles/cloudfunctions.admin`, `roles/run.admin`, `roles/eventarc.admin`, `roles/artifactregistry.admin`, `roles/storage.admin`, `roles/cloudbuild.builds.editor`, or `roles/serviceusage.serviceUsageAdmin`). The deploy SA already has Compute, Cloud SQL, and service-account admin for the rest of the VM stack. Create and bind this one custom role instead:
 
 ```bash
 # PROJECT and DEPLOY_SA are the CI deploy service account's project and email.
-for role in \
-  roles/pubsub.admin \
-  roles/cloudfunctions.admin \
-  roles/run.admin \
-  roles/eventarc.admin \
-  roles/cloudbuild.builds.editor \
-  roles/artifactregistry.admin \
-  roles/storage.admin \
-  roles/serviceusage.serviceUsageAdmin
-do
-  gcloud projects add-iam-policy-binding "$PROJECT" \
-    --member="serviceAccount:${DEPLOY_SA}" --role="$role" --condition=None
+gcloud iam roles create jackline.deployer --project="$PROJECT" --file=- <<'EOF'
+title: Jackline deployer
+description: Least-privilege permissions for the CI deploy SA to apply the budget shutoff. No project IAM or custom-role admin.
+stage: GA
+includedPermissions:
+- pubsub.topics.create
+- pubsub.topics.get
+- pubsub.topics.update
+- pubsub.topics.delete
+- pubsub.topics.getIamPolicy
+- pubsub.topics.setIamPolicy
+- pubsub.topics.attachSubscription
+- pubsub.subscriptions.create
+- pubsub.subscriptions.get
+- pubsub.subscriptions.update
+- pubsub.subscriptions.delete
+- cloudfunctions.functions.create
+- cloudfunctions.functions.get
+- cloudfunctions.functions.update
+- cloudfunctions.functions.delete
+- cloudfunctions.operations.get
+- run.services.get
+- run.services.getIamPolicy
+- run.services.setIamPolicy
+- eventarc.triggers.create
+- eventarc.triggers.get
+- eventarc.triggers.update
+- eventarc.triggers.delete
+- eventarc.operations.get
+- artifactregistry.repositories.create
+- artifactregistry.repositories.get
+- artifactregistry.repositories.update
+- artifactregistry.repositories.delete
+- artifactregistry.repositories.getIamPolicy
+- artifactregistry.repositories.setIamPolicy
+- storage.buckets.create
+- storage.buckets.get
+- storage.buckets.update
+- storage.buckets.delete
+- storage.buckets.getIamPolicy
+- storage.buckets.setIamPolicy
+- storage.objects.create
+- storage.objects.get
+- storage.objects.list
+- storage.objects.delete
+EOF
+
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:${DEPLOY_SA}" \
+  --role="projects/${PROJECT}/roles/jackline.deployer" \
+  --condition=None
+```
+
+If a later apply needs another permission, add only that permission and retry:
+
+```bash
+gcloud iam roles update jackline.deployer --project="$PROJECT" \
+  --add-permissions=PERMISSION
+```
+
+If a deploy fails on `iam.serviceAccounts.actAs`, grant Service Account User to the deploy SA on `jackline-budget-fn` and `jackline-budget-build` only, not project-wide (Pulumi also tries to grant this when `deployServiceAccount` is set; do it by hand if the first apply loses that race):
+
+```bash
+for sa in jackline-budget-fn jackline-budget-build; do
+  gcloud iam service-accounts add-iam-policy-binding \
+    "${sa}@${PROJECT}.iam.gserviceaccount.com" --project="$PROJECT" \
+    --member="serviceAccount:${DEPLOY_SA}" \
+    --role="roles/iam.serviceAccountUser"
 done
 ```
 
-`serviceusage.serviceUsageAdmin` is only needed if this SA cannot already enable APIs (the stack already enables Compute and Cloud SQL).
+The first apply may surface a missing permission; add it to `jackline.deployer` and retry. This role does not include Service Usage (`serviceusage.services.enable` / `get`): the deploy SA already enables APIs for the rest of the VM stack (Compute, Cloud SQL, IAM). Do not add `roles/serviceusage.serviceUsageAdmin` unless a first apply actually fails on enabling an API.
 
 **2. Owner script: custom roles, service accounts, and the two project-level bindings.** Cloud SQL has no per-instance IAM and Cloud Build's log writer has no resource to bind to, so these two bindings must be project-level. Run once as a project owner. It is safe to re-run (create commands fail harmlessly if the object already exists):
 
@@ -227,7 +283,7 @@ Pulumi expects these exact names by default: roles `jackline.budgetShutoffVm` (b
      --member="serviceAccount:${DEPLOY_SA}" --role="roles/billing.costsManager"
    ```
 
-   The SA also needs `pubsub.topics.setIamPolicy` on the project (already in `roles/pubsub.admin`). Cloud Billing then grants itself `roles/pubsub.publisher` on the topic. Connecting the topic requires permission to grant that publisher role; an organization policy that blocks `iam.allowedPolicyMemberDomains` must exempt the project or the grant fails.
+   The SA also needs `pubsub.topics.setIamPolicy` on the topic (already in `jackline.deployer`). Cloud Billing then grants itself `roles/pubsub.publisher` on the topic. Connecting the topic requires permission to grant that publisher role; an organization policy that blocks `iam.allowedPolicyMemberDomains` must exempt the project or the grant fails.
 
 For a local run instead of CI: `pulumi config set --secret billingAccountId 012345-6789AB-CDEF01`, then `pulumi up` from `deploy/pulumi/vm` (optionally `pulumi config set budgetAmountUsd 35`). The budget resource ID (`billingAccounts/…/budgets/…`) is the one place the account ID can still appear, as the Pulumi resource ID in the state file and in diffs. Keep the state bucket private; CI masks the value in logs.
 
@@ -337,7 +393,7 @@ CI does **not** use your personal `gcloud` login or a long-lived JSON key.
    ```
 
 4. Enable **`iap.googleapis.com`** and **`oslogin.googleapis.com`** (IAP tunnel + OS Login SSH).
-5. The VM path creates a dedicated **`jackline-vm@…`** runtime SA (not the default Compute Engine SA) and attaches it to the instance. Set Pulumi config `deployServiceAccount` to your CI deploy SA email (CI does this automatically from `GCP_SERVICE_ACCOUNT`) so Pulumi grants `roles/iam.serviceAccountUser` on `jackline-vm` — required for OS Login and for attaching the SA at create/update time. The [budget shutoff](#budget-shutoff-circuit-breaker) needs extra project roles on this same deploy SA before its first apply (Pub/Sub, Cloud Functions, Cloud Run, Eventarc, Cloud Build, Artifact Registry, Storage; no project IAM or custom-role admin). A project owner also runs the one-time owner script there.
+5. The VM path creates a dedicated **`jackline-vm@…`** runtime SA (not the default Compute Engine SA) and attaches it to the instance. Set Pulumi config `deployServiceAccount` to your CI deploy SA email (CI does this automatically from `GCP_SERVICE_ACCOUNT`) so Pulumi grants `roles/iam.serviceAccountUser` on `jackline-vm` — required for OS Login and for attaching the SA at create/update time. The [budget shutoff](#budget-shutoff-circuit-breaker) needs the custom `jackline.deployer` role on this same deploy SA before its first apply (no predefined admin roles, no project IAM or custom-role admin). A project owner also runs the one-time owner script there.
 6. Put secrets and variables on the GitHub **`production` Environment** (both workflows set `environment: production`):
    **Settings → Environments → production**.
 
