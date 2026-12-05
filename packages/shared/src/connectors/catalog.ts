@@ -74,7 +74,6 @@ const GOOGLE_OAUTH = {
   oauthAuthorizeExtraParams: {
     access_type: "offline",
     prompt: "select_account consent",
-    include_granted_scopes: "true",
   },
 } as const;
 
@@ -276,6 +275,7 @@ const GCP_PRESETS: ConnectorPreset[] = [
     name: "Cloud Logging",
     description: "Query and manage Cloud Logging.",
     baseUrl: "https://logging.googleapis.com/mcp",
+    oauthScopes: "https://www.googleapis.com/auth/logging.read",
   }),
   gcpMcp({
     key: "gcp_cloud_monitoring",
@@ -306,6 +306,7 @@ const GCP_PRESETS: ConnectorPreset[] = [
     name: "Compute Engine",
     description: "VMs, disks, and networking on Compute Engine.",
     baseUrl: "https://compute.googleapis.com/mcp",
+    oauthScopes: "https://www.googleapis.com/auth/compute.readonly",
   }),
   gcpMcp({
     key: "gcp_database_insights",
@@ -446,6 +447,7 @@ const GCP_PRESETS: ConnectorPreset[] = [
     name: "Resource Manager",
     description: "Projects, folders, and organizations.",
     baseUrl: "https://cloudresourcemanager.googleapis.com/mcp",
+    oauthScopes: "https://www.googleapis.com/auth/cloud-platform.read-only",
   }),
   gcpMcp({
     key: "gcp_spanner",
