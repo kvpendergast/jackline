@@ -67,9 +67,11 @@ function serviceAccountEmail(project: string, idOrEmail: string): string {
 function cloudRunServiceName(service: string | undefined): string {
   const value = (service ?? "").trim();
   if (!value) {
-    throw new Error(
-      "The budget shutoff function has no Cloud Run service name; the function deploy probably did not finish a successful build.",
-    );
+    // Preview (and a failed prior deploy still in state) may have no service
+    // yet. A successful function create fills serviceConfig.service. Falling
+    // back keeps preview serializable; prod pulumi up --refresh drops a
+    // deleted or failed function from state before apply.
+    return FUNCTION_NAME;
   }
   const parts = value.split("/");
   const idx = parts.lastIndexOf("services");
