@@ -22,6 +22,8 @@
 # Secret Manager naming:
 #   ${PREFIX}jacklineMasterKey  →  pulumi config set --secret jacklineMasterKey
 #   ${PREFIX}betterAuthSecret   →  pulumi config set --secret betterAuthSecret
+#   ${PREFIX}billingAccountId   →  pulumi config set --secret billingAccountId (optional; enables
+#                                  the Pulumi-managed budget; value is also log-masked)
 # Add/rotate secrets in GCP only; this script does not need workflow edits.
 set -euo pipefail
 
@@ -106,6 +108,12 @@ for id in "${secret_ids[@]}"; do
   fi
   echo "pulumi config set --secret ${key}  (from secret ${id})"
   val="$(gcloud secrets versions access latest --secret="${id}" --project="${GCP_PROJECT_ID}")"
+  if [[ "${key}" == "billingAccountId" ]]; then
+    # Keep the billing account id out of GitHub Actions logs (Pulumi diffs can echo
+    # the budget resource id). Mask both the raw value and its bare form.
+    echo "::add-mask::${val}"
+    echo "::add-mask::${val#billingAccounts/}"
+  fi
   pulumi config set --secret "${key}" "${val}"
 done
 

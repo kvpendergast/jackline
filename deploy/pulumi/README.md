@@ -7,7 +7,7 @@ Hobbyist-first deploy paths for Jackline on Google Cloud.
 | **[`vm/`](vm/)** (default) | Weekend demos, personal instances | One small VM + **Cloud SQL `db-f1-micro`** (~$10/mo DB + ~$12–15/mo VM). Fixed sizes = **compute bill stays flat** under bot traffic. |
 | **[`gke/`](gke/)** (advanced) | Learning Kubernetes / Autopilot | Autopilot + global HTTP LB keep burning while up. **Not** the overnight hobbyist default. |
 
-Budgets only **alert** — they do not hard-cap spend. Prefer architecture that bounds cost (`vm/`), and `pulumi destroy` (or stop the VM) when idle.
+GCP spend caps do not cover Compute Engine or Cloud SQL, and unlinking billing can delete the Cloud SQL instance (the only copy of prod data). The VM path deploys a **budget shutoff** that stops the VM and the database when spend hits the budget. Disks, the static IP, and database data stay. See [Budget shutoff](#budget-shutoff-circuit-breaker).
 
 ## Quick start (VM — recommended)
 
@@ -124,9 +124,241 @@ Expect higher idle cost (Autopilot + LB). Destroy when not demoing publicly.
 
 If you previously used project name `jackline-infra`, config keys in `Pulumi.prod.yaml` must use the `jackline-gke:` prefix (matching [`Pulumi.yaml`](gke/Pulumi.yaml)). Create a fresh `prod` stack under the new project name after destroy, or migrate state carefully.
 
+## Budget shutoff (circuit breaker)
+
+Billing notifications are estimates and can lag by many hours (sometimes up to about two days), so this is a backstop, not a realtime cap. While the VM and database are stopped, **disk, Cloud SQL storage, and the reserved static IP keep billing**.
+
+```text
+Cloud Billing budget
+  -> Pub/Sub topic jackline-budget
+  -> Eventarc push as jackline-budget-invoker (OIDC, not public)
+  -> Cloud Run function jackline-budget-shutoff (ingress internal only)
+  -> stop VM jackline (if it is not already stopping / stopped)
+  -> Cloud SQL jackline-db settings.activationPolicy = NEVER (if it is not already)
+```
+
+The function compares `costAmount` and `budgetAmount` on the [budget notification JSON](https://cloud.google.com/billing/docs/how-to/budgets-programmatic-notifications). Under budget it logs and returns. At or over budget it stops both targets. A forecast-only alert (`forecastThresholdExceeded` while cost is still under the budget) does not stop anything. Pub/Sub delivery is at-least-once: if the VM is already `TERMINATED` / `STOPPING` / `SUSPENDED` the stop is skipped, and if Cloud SQL is already `NEVER` the patch is skipped. If one call fails, the invocation returns an error so Pub/Sub retries; the side that already succeeded is left alone.
+
+The runtime service account can `get` and `stop` the VM, and `get` / `patch` that one Cloud SQL instance (`projects/PROJECT_ID/instances/jackline-db` only). It cannot delete instances, release the static IP, or change billing. The function is not invokable anonymously. If a shutoff log shows 403 from Cloud SQL, the condition did not match the instance resource name.
+
+`pulumi up` does not undo a shutoff: the VM resource does not set `desiredStatus`, and the Cloud SQL resource ignores `settings.activationPolicy`. The next Deploy prod will still fail at SSH until you start the VM.
+
+Stack outputs: `budgetTopicName`, `budgetTopicId`, `budgetShutoffFunctionName`.
+
+### Wiring the budget
+
+The topic and function are created on every VM `pulumi up`. The `gcp.billing.Budget` resource is created **only** when the secret Pulumi config `billingAccountId` is set (in CI: the Secret Manager secret `jackline-pulumi-billingAccountId`), so a deploy SA without billing-account permission does not fail the apply.
+
+**Before the first apply**, two one-time steps, both run by a **project owner** (not CI). The deploy SA never gets `roles/resourcemanager.projectIamAdmin` or `roles/iam.roleAdmin`, so it cannot grant itself or anyone else project roles. Pulumi creates no project-level IAM or custom roles for the shutoff; it references what the owner creates below by name/email and puts every other binding on the resource it protects (the VM instance, the function's Cloud Run service, the Artifact Registry repository, the source bucket, and the service accounts).
+
+**1. Custom role for the deploy SA.** Do not grant the predefined admin roles (`roles/pubsub.admin`, `roles/cloudfunctions.admin`, `roles/run.admin`, `roles/eventarc.admin`, `roles/artifactregistry.admin`, `roles/storage.admin`, `roles/cloudbuild.builds.editor`, or `roles/serviceusage.serviceUsageAdmin`). The deploy SA already has Compute, Cloud SQL, and service-account admin for the rest of the VM stack. Create and bind this one custom role instead:
+
+```bash
+# PROJECT and DEPLOY_SA are the CI deploy service account's project and email.
+gcloud iam roles create jackline.deployer --project="$PROJECT" --file=- <<'EOF'
+title: Jackline deployer
+description: Least-privilege permissions for the CI deploy SA to apply the budget shutoff. No project IAM or custom-role admin.
+stage: GA
+includedPermissions:
+- pubsub.topics.create
+- pubsub.topics.get
+- pubsub.topics.update
+- pubsub.topics.delete
+- pubsub.topics.getIamPolicy
+- pubsub.topics.setIamPolicy
+- pubsub.topics.attachSubscription
+- pubsub.subscriptions.create
+- pubsub.subscriptions.get
+- pubsub.subscriptions.update
+- pubsub.subscriptions.delete
+- cloudfunctions.functions.create
+- cloudfunctions.functions.get
+- cloudfunctions.functions.update
+- cloudfunctions.functions.delete
+- cloudfunctions.operations.get
+- run.services.get
+- run.services.getIamPolicy
+- run.services.setIamPolicy
+- eventarc.triggers.create
+- eventarc.triggers.get
+- eventarc.triggers.update
+- eventarc.triggers.delete
+- eventarc.operations.get
+- artifactregistry.repositories.create
+- artifactregistry.repositories.get
+- artifactregistry.repositories.update
+- artifactregistry.repositories.delete
+- artifactregistry.repositories.getIamPolicy
+- artifactregistry.repositories.setIamPolicy
+- storage.buckets.create
+- storage.buckets.get
+- storage.buckets.update
+- storage.buckets.delete
+- storage.buckets.getIamPolicy
+- storage.buckets.setIamPolicy
+- storage.objects.create
+- storage.objects.get
+- storage.objects.list
+- storage.objects.delete
+EOF
+
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:${DEPLOY_SA}" \
+  --role="projects/${PROJECT}/roles/jackline.deployer" \
+  --condition=None
+```
+
+If a later apply needs another permission, add only that permission and retry:
+
+```bash
+gcloud iam roles update jackline.deployer --project="$PROJECT" \
+  --add-permissions=PERMISSION
+```
+
+If a deploy fails on `iam.serviceAccounts.actAs`, grant Service Account User to the deploy SA on `jackline-budget-fn` and `jackline-budget-build` only, not project-wide (Pulumi also tries to grant this when `deployServiceAccount` is set; do it by hand if the first apply loses that race):
+
+```bash
+for sa in jackline-budget-fn jackline-budget-build; do
+  gcloud iam service-accounts add-iam-policy-binding \
+    "${sa}@${PROJECT}.iam.gserviceaccount.com" --project="$PROJECT" \
+    --member="serviceAccount:${DEPLOY_SA}" \
+    --role="roles/iam.serviceAccountUser"
+done
+```
+
+The first apply may surface a missing permission; add it to `jackline.deployer` and retry. This role does not include Service Usage (`serviceusage.services.enable` / `get`): the deploy SA already enables APIs for the rest of the VM stack (Compute, Cloud SQL, IAM). Do not add `roles/serviceusage.serviceUsageAdmin` unless a first apply actually fails on enabling an API.
+
+**2. Owner script: custom roles, service accounts, and the two project-level bindings.** Cloud SQL has no per-instance IAM and Cloud Build's log writer has no resource to bind to, so these two bindings must be project-level. Run once as a project owner. It is safe to re-run (create commands fail harmlessly if the object already exists):
+
+```bash
+PROJECT=your-gcp-project-id
+SQL_INSTANCE=jackline-db
+
+# Custom roles (narrowest permissions; no delete).
+gcloud iam roles create jackline.budgetShutoffVm --project="$PROJECT" \
+  --title="Jackline budget shutoff VM stop" \
+  --description="Read and stop a Compute Engine instance. No delete, start, or metadata write." \
+  --permissions=compute.instances.get,compute.instances.stop --stage=GA
+gcloud iam roles create jackline.budgetShutoffSql --project="$PROJECT" \
+  --title="Jackline budget shutoff Cloud SQL stop" \
+  --description="Read a Cloud SQL instance and patch settings.activationPolicy. No delete." \
+  --permissions=cloudsql.instances.get,cloudsql.instances.update --stage=GA
+
+# Runtime and build service accounts (the invoker SA is created by Pulumi).
+gcloud iam service-accounts create jackline-budget-fn --project="$PROJECT" \
+  --display-name="Jackline budget shutoff runtime"
+gcloud iam service-accounts create jackline-budget-build --project="$PROJECT" \
+  --display-name="Jackline budget shutoff build"
+
+# Project-level binding 1: Cloud SQL role, only on the Jackline instance.
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:jackline-budget-fn@${PROJECT}.iam.gserviceaccount.com" \
+  --role="projects/${PROJECT}/roles/jackline.budgetShutoffSql" \
+  --condition="title=jackline-db-only,description=Patch only the Jackline Cloud SQL instance,expression=resource.type == \"sqladmin.googleapis.com/Instance\" && resource.name == \"projects/${PROJECT}/instances/${SQL_INSTANCE}\""
+
+# Project-level binding 2: Cloud Build log writer for the build SA.
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:jackline-budget-build@${PROJECT}.iam.gserviceaccount.com" \
+  --role="roles/logging.logWriter" --condition=None
+```
+
+Pulumi expects these exact names by default: roles `jackline.budgetShutoffVm` (bound on the VM by Pulumi) and `jackline.budgetShutoffSql`, accounts `jackline-budget-fn` and `jackline-budget-build`. To use other service accounts, set Pulumi config `budgetRuntimeServiceAccount` / `budgetBuildServiceAccount` (account id or full email). If the accounts or the roles do not exist at apply time, the apply fails on the first binding that references them.
+
+**Option A — Pulumi creates the $35 budget** (the setup for prod). Two things, both outside the repo:
+
+1. **The billing account ID is a secret, never in code or config files.** Create a Secret Manager secret named `jackline-pulumi-billingAccountId` whose value is the billing account ID (for example `012345-6789AB-CDEF01`; a `billingAccounts/` prefix is accepted). CI already loads every `jackline-pulumi-<key>` secret with `pulumi config set --secret <key>` ([`deploy/scripts/ci-pulumi-apply-config.sh`](../scripts/ci-pulumi-apply-config.sh)), so no workflow change is needed. The program reads it with `config.getSecret` and keeps it an `Output<string>`: it is encrypted in the stack state and masked in Pulumi output, and the CI script also registers it as a GitHub Actions log mask. Without the secret, no budget resource is created (Option B).
+
+   ```bash
+   PROJECT=your-gcp-project-id
+   printf '%s' '012345-6789AB-CDEF01' | gcloud secrets create jackline-pulumi-billingAccountId \
+     --project="$PROJECT" --replication-policy=automatic --data-file=-
+   # The deploy SA already reads the other jackline-pulumi-* secrets; confirm it can read this one.
+   ```
+
+2. **The deploy SA needs `roles/billing.costsManager` on the billing account** (not the project). It includes `billing.budgets.create`/`update`. A billing account admin runs:
+
+   ```bash
+   BILLING_ACCOUNT=012345-6789AB-CDEF01
+   gcloud billing accounts add-iam-policy-binding "$BILLING_ACCOUNT" \
+     --member="serviceAccount:${DEPLOY_SA}" --role="roles/billing.costsManager"
+   ```
+
+   The SA also needs `pubsub.topics.setIamPolicy` on the topic (already in `jackline.deployer`). Cloud Billing then grants itself `roles/pubsub.publisher` on the topic. Connecting the topic requires permission to grant that publisher role; an organization policy that blocks `iam.allowedPolicyMemberDomains` must exempt the project or the grant fails.
+
+For a local run instead of CI: `pulumi config set --secret billingAccountId 012345-6789AB-CDEF01`, then `pulumi up` from `deploy/pulumi/vm` (optionally `pulumi config set budgetAmountUsd 35`). The budget resource ID (`billingAccounts/…/budgets/…`) is the one place the account ID can still appear, as the Pulumi resource ID in the state file and in diffs. Keep the state bucket private; CI masks the value in logs.
+
+Thresholds are 50%, 80%, 90%, and 100% of current spend (not forecast). Billing account admins still get the usual emails. The budget is filtered to this project, monthly, USD, credits included.
+
+**Option B — create the budget yourself** and point it at the topic (use this when the deploy SA must not touch the billing account). Leave the `jackline-pulumi-billingAccountId` secret absent. After `pulumi up`, `budgetTopicId` looks like `projects/PROJECT/topics/jackline-budget`.
+
+Console: Billing → Budgets & alerts → create a $35 / month budget for this project, thresholds 50 / 80 / 90 / 100, then **Connect a Pub/Sub topic** and select `jackline-budget`.
+
+gcloud (billing-account admin):
+
+```bash
+BILLING_ACCOUNT=012345-6789AB-CDEF01
+PROJECT=your-gcp-project-id
+TOPIC="projects/${PROJECT}/topics/jackline-budget"
+gcloud billing budgets create \
+  --billing-account="$BILLING_ACCOUNT" \
+  --display-name="Jackline monthly budget" \
+  --budget-amount=35USD \
+  --calendar-period=month \
+  --filter-projects="projects/${PROJECT}" \
+  --threshold-rule=percent=0.5 \
+  --threshold-rule=percent=0.8 \
+  --threshold-rule=percent=0.9 \
+  --threshold-rule=percent=1.0 \
+  --notifications-rule-pubsub-topic="$TOPIC"
+```
+
+`--filter-projects` takes `projects/PROJECT_ID`. The Pulumi budget resource uses the project **number** (`projects/123…`), which is what the Billing API stores.
+
+### Safe test, then start things again
+
+Pub/Sub messages are delivered several times a day once a budget is connected, including when spend is under the cap. To rehearse without stopping prod, turn dry run on (the function logs the stop it would perform and does not call Compute or Cloud SQL):
+
+```bash
+cd deploy/pulumi/vm
+pulumi config set budgetShutoffDryRun true
+pulumi up
+```
+
+Publish a synthetic over-budget payload (dry run must be on, or this **stops production**):
+
+```bash
+gcloud pubsub topics publish jackline-budget --project="$PROJECT" \
+  --message='{"budgetDisplayName":"Jackline monthly budget","alertThresholdExceeded":1.0,"costAmount":35,"costIntervalStart":"2026-11-01T00:00:00Z","budgetAmount":35,"budgetAmountType":"SPECIFIED_AMOUNT","currencyCode":"USD"}'
+gcloud logging read \
+  'resource.type="cloud_run_revision" AND resource.labels.service_name="jackline-budget-shutoff"' \
+  --project="$PROJECT" --limit=20 --freshness=1h --format='value(textPayload,jsonPayload.message)'
+```
+
+Logs Explorer:
+
+```text
+resource.type="cloud_run_revision"
+resource.labels.service_name="jackline-budget-shutoff"
+```
+
+An under-budget message (`"costAmount":1`) should log and return. A malformed message is logged and acknowledged so Pub/Sub does not retry it forever.
+
+When you are satisfied, set `budgetShutoffDryRun` to `false` and `pulumi up` again.
+
+**Start prod after a real shutoff** (disks and data are still there; this does not restore from backup):
+
+```bash
+gcloud compute instances start jackline --zone=us-central1-a --project="$PROJECT"
+gcloud sql instances patch jackline-db --activation-policy=ALWAYS --project="$PROJECT"
+```
+
+Use the real zone if it is not `us-central1-a`. Cloud SQL can take several minutes to become `RUNNABLE`. Then re-run Deploy prod or `remote-deploy.sh` if the app containers are not up.
+
+From the repo root, `pnpm install` once before a local `pulumi up`. The Pulumi program packages the function (compiled JavaScript plus a lockfile, no `node_modules`) so Cloud Build installs real dependencies and does not see pnpm symlinks.
+
 ## Cost / abuse notes
 
-- **VM:** bot traffic saturates CPU/RAM; bill stays roughly machine-sized (egress can still grow if scraped). Primary safety: fixed size + destroy/stop when idle.
+- **VM:** bot traffic saturates CPU/RAM; bill stays roughly machine-sized (egress can still grow if scraped). Primary safety: fixed size, the [budget shutoff](#budget-shutoff-circuit-breaker), and destroy/stop when idle. Stopped disks and the static IP still cost money.
 - **GKE:** day-scale bills are often dominated by Autopilot, then load balancing. Removing the Ingress alone does not stop Autopilot burn.
 - Illustration only (one partial day on Autopilot): ~72% GKE / ~10% LB of ~$1.22 — not a guarantee for your project.
 
@@ -161,7 +393,7 @@ CI does **not** use your personal `gcloud` login or a long-lived JSON key.
    ```
 
 4. Enable **`iap.googleapis.com`** and **`oslogin.googleapis.com`** (IAP tunnel + OS Login SSH).
-5. The VM path creates a dedicated **`jackline-vm@…`** runtime SA (not the default Compute Engine SA) and attaches it to the instance. Set Pulumi config `deployServiceAccount` to your CI deploy SA email (CI does this automatically from `GCP_SERVICE_ACCOUNT`) so Pulumi grants `roles/iam.serviceAccountUser` on `jackline-vm` — required for OS Login and for attaching the SA at create/update time.
+5. The VM path creates a dedicated **`jackline-vm@…`** runtime SA (not the default Compute Engine SA) and attaches it to the instance. Set Pulumi config `deployServiceAccount` to your CI deploy SA email (CI does this automatically from `GCP_SERVICE_ACCOUNT`) so Pulumi grants `roles/iam.serviceAccountUser` on `jackline-vm` — required for OS Login and for attaching the SA at create/update time. The [budget shutoff](#budget-shutoff-circuit-breaker) needs the custom `jackline.deployer` role on this same deploy SA before its first apply (no predefined admin roles, no project IAM or custom-role admin). A project owner also runs the one-time owner script there.
 6. Put secrets and variables on the GitHub **`production` Environment** (both workflows set `environment: production`):
    **Settings → Environments → production**.
 
@@ -270,8 +502,10 @@ gcloud sql backups restore BACKUP_ID --restore-instance=jackline-db --project=YO
 ```text
 deploy/pulumi/
   README.md          ← you are here
-  vm/                ← hobbyist default
+  vm/                ← hobbyist default (includes the budget shutoff)
   gke/               ← advanced Autopilot path
+deploy/functions/
+  budget-shutoff/    ← Pub/Sub Cloud Run function packaged by the VM stack
 deploy/scripts/
   remote-deploy.sh              ← VM app update (CI + manual)
   ci-pulumi-apply-config.sh     ← vars + SM prefix → pulumi config
