@@ -17,7 +17,6 @@ import {
   encodeOAuthSecretValue,
   exchangeAuthorizationCode,
   GOOGLE_USERINFO_URL,
-  googleAuthorizeExtraParams,
   identityFromIdToken,
   identityFromUserInfo,
   isGoogleAuthorizeUrl,
@@ -40,6 +39,7 @@ import {
   type StartOauthResult,
 } from "@jackline/shared";
 import { safeFetch } from "../../lib/http/safeFetch.js";
+import { connectAuthorizeQuery } from "./connectAuthorize.js";
 import { originsFromRedirectUris, validateReturnTo } from "./returnTo.js";
 import { getSecretBox, secretAad } from "../../lib/secrets/secretBox.js";
 import { persistOAuthAccount } from "./persistAccount.js";
@@ -304,17 +304,12 @@ async function startConnect(
       ? getConnectorPreset(server.connectorKey)
       : undefined;
 
-  const google = isGoogleAuthorizeUrl(oauthAuthorizeUrl);
-  const authorizeExtra: Record<string, string> = google
-    ? googleAuthorizeExtraParams(catalogPreset?.oauthAuthorizeExtraParams)
-    : { ...(catalogPreset?.oauthAuthorizeExtraParams ?? {}) };
-  const resource = effectiveResource(server);
-  if (resource) {
-    authorizeExtra["resource"] = resource;
-  }
-  const scopes = google
-    ? scopesWithOpenIdEmail(server.oauthScopes)
-    : server.oauthScopes;
+  const { extraParams, scopes } = connectAuthorizeQuery({
+    authorizeUrl: oauthAuthorizeUrl,
+    catalogExtraParams: catalogPreset?.oauthAuthorizeExtraParams,
+    oauthScopes: server.oauthScopes,
+    resource: effectiveResource(server),
+  });
 
   const authorizeUrl = buildOAuthAuthorizeUrl({
     authorizeUrl: oauthAuthorizeUrl,
@@ -323,7 +318,7 @@ async function startConnect(
     state,
     codeChallenge: pkce.codeChallenge,
     scopes,
-    extraParams: Object.keys(authorizeExtra).length > 0 ? authorizeExtra : null,
+    extraParams,
   });
 
   log.info(

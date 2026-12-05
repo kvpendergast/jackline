@@ -216,11 +216,24 @@ describe("google identity helpers", () => {
     });
     assert.equal(params["prompt"], "select_account consent");
     assert.equal(params["access_type"], "offline");
+    assert.equal("include_granted_scopes" in params, false);
     assert.equal(
       scopesWithOpenIdEmail(
         "https://www.googleapis.com/auth/gmail.readonly",
       ),
       "https://www.googleapis.com/auth/gmail.readonly openid email",
     );
+  });
+
+  it("strips include_granted_scopes even when a preset still sets it", () => {
+    const params = googleAuthorizeExtraParams({
+      include_granted_scopes: "true",
+      hd: "example.com",
+    });
+    assert.deepEqual(params, {
+      hd: "example.com",
+      access_type: "offline",
+      prompt: "select_account consent",
+    });
   });
 });

@@ -9,6 +9,8 @@ import {
   createPkcePair,
   escapeHtml,
   exchangeAuthorizationCode,
+  googleAuthorizeExtraParams,
+  isGoogleAuthorizeUrl,
 } from "@jackline/shared";
 
 export { escapeHtml };
@@ -78,9 +80,11 @@ export async function runBrowserOAuthConnect(input: {
   const redirectUri = `http://127.0.0.1:${input.callbackPort}/oauth/callback`;
   const state = createOAuthState();
   const pkce = await createPkcePair();
-  const authorizeExtra: Record<string, string> = {
-    ...(input.extraParams ?? {}),
-  };
+  const authorizeExtra: Record<string, string> = isGoogleAuthorizeUrl(
+    input.authorizeUrl,
+  )
+    ? googleAuthorizeExtraParams(input.extraParams)
+    : { ...(input.extraParams ?? {}) };
   if (input.resource?.trim()) {
     authorizeExtra["resource"] = input.resource.trim();
   }
