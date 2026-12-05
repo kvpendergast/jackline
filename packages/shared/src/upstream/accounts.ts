@@ -57,15 +57,20 @@ export function isGoogleAuthorizeUrl(authorizeUrl: string | null | undefined): b
   }
 }
 
-/** Google Connect always shows the account chooser and keeps a refresh token. */
+/**
+ * Google Connect always shows the account chooser and keeps a refresh token.
+ * Previously granted scopes are omitted so each connection's token carries
+ * only the scopes that connection requested.
+ */
 export function googleAuthorizeExtraParams(
   base: Record<string, string> | null | undefined,
 ): Record<string, string> {
+  const rest = { ...(base ?? {}) };
+  delete rest["include_granted_scopes"];
   return {
-    ...(base ?? {}),
-    access_type: base?.["access_type"]?.trim() || "offline",
+    ...rest,
+    access_type: rest["access_type"]?.trim() || "offline",
     prompt: "select_account consent",
-    include_granted_scopes: base?.["include_granted_scopes"]?.trim() || "true",
   };
 }
 
