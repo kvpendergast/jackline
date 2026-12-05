@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chat, maxIterations, streamToText } from "@tanstack/ai";
 import { and, eq, inArray } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
@@ -220,11 +221,13 @@ async function runLlmHostedTurn(input: {
     const stream = chat({
       adapter: adapterResult.value as never,
       systemPrompts: [instructions],
+      // Each hosted peer turn is a one-shot run with no stored thread.
+      threadId: `hosted-${input.agent.id}-${randomUUID()}`,
       messages: [{ role: "user", content: input.peerText }] as never,
       tools: mcp.value.tools as never,
       agentLoopStrategy: maxIterations(6),
     });
-    const text = await streamToText(stream);
+    const { text } = await streamToText(stream);
     return ok({ text, toolNames: [...allowed] });
   } catch (cause) {
     const message =
