@@ -176,6 +176,7 @@ includedPermissions:
 - cloudfunctions.functions.update
 - cloudfunctions.functions.delete
 - cloudfunctions.operations.get
+- serviceusage.services.use
 - run.services.get
 - run.services.getIamPolicy
 - run.services.setIamPolicy
@@ -226,7 +227,9 @@ for sa in jackline-budget-fn jackline-budget-build; do
 done
 ```
 
-The first apply may surface a missing permission; add it to `jackline.deployer` and retry. This role does not include Service Usage (`serviceusage.services.enable` / `get`): the deploy SA already enables APIs for the rest of the VM stack (Compute, Cloud SQL, IAM). Do not add `roles/serviceusage.serviceUsageAdmin` unless a first apply actually fails on enabling an API.
+The first apply may surface a missing permission; add it to `jackline.deployer` and retry. `serviceusage.services.use` is included because Eventarc trigger validation requires it. The role still does not include `serviceusage.services.enable` / `get`: the deploy SA already enables APIs for the rest of the VM stack (Compute, Cloud SQL, IAM). Do not add `roles/serviceusage.serviceUsageAdmin` unless a first apply actually fails on enabling an API.
+
+Cloud Functions gen2 also stages source in a Google-managed bucket named `gcf-v2-sources-<projectNumber>-<region>`. Pulumi grants the build SA `roles/storage.objectViewer` on that bucket (the deploy SA already has `storage.buckets.getIamPolicy` / `setIamPolicy` in `jackline.deployer`). Cloud Functions creates the bucket on the first gen2 deploy in the region; Pulumi does not create it. If the first apply 404s because the bucket does not exist yet, retry after a function deploy has been attempted — that attempt creates the bucket even when the build itself fails.
 
 **2. Owner script: custom roles, service accounts, and the two project-level bindings.** Cloud SQL has no per-instance IAM and Cloud Build's log writer has no resource to bind to, so these two bindings must be project-level. Run once as a project owner. It is safe to re-run (create commands fail harmlessly if the object already exists):
 
@@ -283,7 +286,21 @@ Pulumi expects these exact names by default: roles `jackline.budgetShutoffVm` (b
      --member="serviceAccount:${DEPLOY_SA}" --role="roles/billing.costsManager"
    ```
 
-   The SA also needs `pubsub.topics.setIamPolicy` on the topic (already in `jackline.deployer`). Cloud Billing then grants itself `roles/pubsub.publisher` on the topic. Connecting the topic requires permission to grant that publisher role; an organization policy that blocks `iam.allowedPolicyMemberDomains` must exempt the project or the grant fails.
+   The SA also needs `pubsub.topics.setIamPolicy` on the topic (already in `jackline.deployer`). Cloud Billing then grants itself `roles/pubsub.publisher` on the topic to `billing-budget-alert@system.gserviceaccount.com`. Budget creation fails until that grant exists.
+
+   **Workspace orgs with Domain restricted sharing** (`iam.allowedPolicyMemberDomains`, often on by default): that Google-owned account is outside your domain, so the automatic grant is rejected (`FAILED_PRECONDITION`: "One or more users named in the policy do not belong to a permitted customer."). An Organization Policy Administrator (`roles/orgpolicy.policyAdmin` at the org, with the Organization Policy API enabled) should:
+
+   1. Temporarily override the policy on the project: allow all (`allowAll: true`), not inherit.
+   2. Grant the publisher role, then restore inheritance. The grant stays.
+
+   ```bash
+   # After the temporary project-level allowAll override (and waiting a few minutes):
+   gcloud pubsub topics add-iam-policy-binding jackline-budget \
+     --project="$PROJECT" \
+     --member="serviceAccount:billing-budget-alert@system.gserviceaccount.com" \
+     --role="roles/pubsub.publisher"
+   # Then set the project policy back to inherit the parent.
+   ```
 
 For a local run instead of CI: `pulumi config set --secret billingAccountId 012345-6789AB-CDEF01`, then `pulumi up` from `deploy/pulumi/vm` (optionally `pulumi config set budgetAmountUsd 35`). The budget resource ID (`billingAccounts/…/budgets/…`) is the one place the account ID can still appear, as the Pulumi resource ID in the state file and in diffs. Keep the state bucket private; CI masks the value in logs.
 

@@ -63,6 +63,25 @@ function serviceAccountEmail(project: string, idOrEmail: string): string {
   return idOrEmail.includes("@") ? idOrEmail : `${idOrEmail}@${project}.iam.gserviceaccount.com`;
 }
 
+/** Short Cloud Run service name from Function.serviceConfig.service (full resource name or bare id). */
+function cloudRunServiceName(service: string | undefined): string {
+  const value = (service ?? "").trim();
+  if (!value) {
+    // Preview (and a failed prior deploy still in state) may have no service
+    // yet. A successful function create fills serviceConfig.service. Falling
+    // back keeps preview serializable; prod pulumi up --refresh drops a
+    // deleted or failed function from state before apply.
+    return FUNCTION_NAME;
+  }
+  const parts = value.split("/");
+  const idx = parts.lastIndexOf("services");
+  const name = idx >= 0 ? parts[idx + 1] : parts[parts.length - 1];
+  if (!name) {
+    throw new Error(`Could not parse Cloud Run service name from ${value}`);
+  }
+  return name;
+}
+
 function packageBudgetShutoffSource(): string {
   const functionDir = path.resolve(__dirname, "../../functions/budget-shutoff");
   const script = path.join(functionDir, "scripts/package.mjs");
@@ -286,11 +305,30 @@ export function createBudgetShutoff(args: BudgetShutoffArgs): BudgetShutoff {
   );
 
   const amount = usdSpecifiedAmount(args.budgetAmountUsd);
+  const projectInfo = gcp.organizations.getProjectOutput({ projectId: args.project });
+
+  // Gen2 functions stage source in this Google-managed bucket, not only the
+  // Pulumi source bucket. Cloud Functions creates it on the first deploy in
+  // the region; we do not create it (it may already exist, and the name is
+  // reserved). IAM is applied by name. If the bucket is not there yet, this
+  // binding 404s; a function deploy attempt still creates the bucket, and the
+  // next apply succeeds. The function does not dependOn this binding, so a
+  // missing bucket cannot deadlock the first function create.
+  const gcfSourcesBucket = pulumi.interpolate`gcf-v2-sources-${projectInfo.number}-${args.region}`;
+  new gcp.storage.BucketIAMMember(
+    "jackline-budget-build-gcf-sources",
+    {
+      bucket: gcfSourcesBucket,
+      role: "roles/storage.objectViewer",
+      member: `serviceAccount:${buildSa.email}`,
+    },
+    { dependsOn: [storageApi, cloudFunctionsApi] },
+  );
+
   // Stays an Output<string> (secret) end to end: encrypted in state, masked in logs.
   const billingAccount = args.billingAccountId?.apply(normalizeBillingAccountId);
   if (billingAccount) {
     const billingBudgetsApi = enableApi("billingbudgets", "billingbudgets.googleapis.com");
-    const projectInfo = gcp.organizations.getProjectOutput({ projectId: args.project });
     new gcp.billing.Budget(
       "jackline-monthly",
       {
@@ -393,20 +431,19 @@ export function createBudgetShutoff(args: BudgetShutoffArgs): BudgetShutoff {
     },
   );
 
-  // run.invoker on the function's own Cloud Run service (gen2 functions are
-  // Cloud Run services named after the function). Resource-level, so no
-  // project IAM power is needed. Applied right after the function exists;
-  // until then a push retries (retryPolicy) and the budget topic is quiet.
+  // run.invoker on the function's own Cloud Run service. Use the service
+  // name the function reports after a successful build, not a hardcoded id,
+  // so this cannot be applied until the service actually exists.
+  const runServiceName = func.serviceConfig.apply((cfg) => cloudRunServiceName(cfg?.service));
   new gcp.cloudrunv2.ServiceIamMember(
     "jackline-budget-invoker-run",
     {
       project: args.project,
       location: args.region,
-      name: FUNCTION_NAME,
+      name: runServiceName,
       role: "roles/run.invoker",
       member: pulumi.interpolate`serviceAccount:${invokerSa.email}`,
     },
-    { dependsOn: [func] },
   );
 
   return {
