@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, max, ne, or, sql } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
 import type { Logger } from "pino";
 import {
+  auditEvents,
   clients,
   connectionRoles,
   connections,
@@ -34,7 +35,9 @@ import {
   type PublicConnection,
   type PublicConnectionDetail,
   type PublicConnectionToolOverride,
+  type PublicEffectiveTool,
   type PublicGatewayCredential,
+  type UpstreamCredentialStatus,
 } from "@jackline/shared";
 import {
   resolveTeamFilter,
@@ -49,6 +52,8 @@ import {
   type PaginationQuery,
 } from "../../lib/http/pagination.js";
 import { getSecretBox, secretAad } from "../../lib/secrets/secretBox.js";
+import { MyAccess } from "../myAccess/index.js";
+import { listEffectiveTools as resolveEffectiveTools } from "./effectiveTools.js";
 
 export type CreateConnectionInput = {
   clientId: string;
@@ -71,8 +76,56 @@ export type SetToolOverrideInput = {
   type: ConnectionToolOverrideType;
 };
 
-function toPublicConnection(row: ConnectionRow): PublicConnection {
+export type ConnectionUsage = {
+  lastUsedAt: Date | null;
+  lastAllowedAt: Date | null;
+};
+
+const NO_USAGE: ConnectionUsage = { lastUsedAt: null, lastAllowedAt: null };
+
+/**
+ * Last-used timestamps per connection, derived from audit_events in a single
+ * grouped query (served by audit_events_connection_created_idx).
+ */
+export async function loadConnectionUsage(
+  tenantId: string,
+  connectionIds: string[],
+): Promise<Map<string, ConnectionUsage>> {
+  const out = new Map<string, ConnectionUsage>();
+  if (connectionIds.length === 0) return out;
+  const rows = await db
+    .select({
+      connectionId: auditEvents.connectionId,
+      lastUsedAt: max(auditEvents.createdAt),
+      lastAllowedAt: sql<Date | null>`max(${auditEvents.createdAt}) filter (where ${ne(auditEvents.outcome, "deny")})`.mapWith(
+        auditEvents.createdAt,
+      ),
+    })
+    .from(auditEvents)
+    .where(
+      and(
+        inArray(auditEvents.connectionId, connectionIds),
+        eq(auditEvents.tenantId, tenantId),
+      ),
+    )
+    .groupBy(auditEvents.connectionId);
+  for (const r of rows) {
+    if (!r.connectionId) continue;
+    out.set(r.connectionId, {
+      lastUsedAt: r.lastUsedAt ? new Date(r.lastUsedAt) : null,
+      lastAllowedAt: r.lastAllowedAt ? new Date(r.lastAllowedAt) : null,
+    });
+  }
+  return out;
+}
+
+function toPublicConnection(
+  row: ConnectionRow,
+  usage: ConnectionUsage = NO_USAGE,
+): PublicConnection {
   return {
+    lastUsedAt: usage.lastUsedAt?.toISOString() ?? null,
+    lastAllowedAt: usage.lastAllowedAt?.toISOString() ?? null,
     id: row.id,
     status: row.status,
     clientId: row.clientId,
@@ -122,11 +175,17 @@ async function toDetail(
   tenantId: string,
   row: ConnectionRow,
 ): Promise<PublicConnectionDetail> {
-  const [roleIds, toolOverrides] = await Promise.all([
+  const [roleIds, toolOverrides, usage] = await Promise.all([
     loadRoleIds(tenantId, row.id),
     loadToolOverrides(tenantId, row.id),
+    loadConnectionUsage(tenantId, [row.id]),
   ]);
-  return { ...toPublicConnection(row), roleIds, toolOverrides };
+  return {
+    ...toPublicConnection(row, usage.get(row.id)),
+    roleIds,
+    toolOverrides,
+    mcpUrl: connectionMcpUrl(),
+  };
 }
 
 async function getConnectionRow(
@@ -374,8 +433,13 @@ async function list(
     "Connection.services.list",
   );
 
+  const usage = await loadConnectionUsage(
+    tenantId,
+    page.items.map((row) => row.id),
+  );
+
   return ok({
-    items: page.items.map(toPublicConnection),
+    items: page.items.map((row) => toPublicConnection(row, usage.get(row.id))),
     nextCursor: page.nextCursor,
   });
 }
@@ -386,20 +450,18 @@ async function get(
   actor: ActorAuthz,
   connectionId: string,
 ): Promise<Result<PublicConnectionDetail, JacklineError>> {
-  const teamResult = resolveTeamFilter(actor);
-  if (teamResult.isErr()) return err(teamResult.error);
-
-  const rowResult = await assertConnectionInTeamScope(
-    tenantId,
-    connectionId,
-    teamResult.value,
-  );
+  const rowResult = await requireScopedConnection(tenantId, actor, connectionId);
   if (rowResult.isErr()) return err(rowResult.error);
 
   log.debug({ connectionId, tenantId }, "Connection.services.get");
   return ok(await toDetail(tenantId, rowResult.value));
 }
 
+/**
+ * Status is the admin kill switch (quarantine/disable), so only admins may
+ * change it — including on their own connections' subjects. Members keep
+ * read access to their own connection but cannot re-enable it.
+ */
 async function update(
   log: Logger,
   tenantId: string,
@@ -407,15 +469,14 @@ async function update(
   connectionId: string,
   input: UpdateConnectionInput,
 ): Promise<Result<PublicConnectionDetail, JacklineError>> {
-  const teamResult = resolveTeamFilter(actor);
-  if (teamResult.isErr()) return err(teamResult.error);
-
-  const scoped = await assertConnectionInTeamScope(
-    tenantId,
-    connectionId,
-    teamResult.value,
-  );
+  const scoped = await requireScopedConnection(tenantId, actor, connectionId);
   if (scoped.isErr()) return err(scoped.error);
+
+  if (input.status !== undefined && !isAdminRole(actor.role)) {
+    return err(
+      new ForbiddenError("Only admins can change a connection's status"),
+    );
+  }
 
   const patch: Partial<typeof connections.$inferInsert> & { updatedAt: Date } =
     {
@@ -440,21 +501,27 @@ async function update(
   return ok(await toDetail(tenantId, row));
 }
 
+/**
+ * Members may delete their own connection only while it is active: deleting a
+ * quarantined/disabled connection and recreating it would clear the admin's
+ * kill switch.
+ */
 async function remove(
   log: Logger,
   tenantId: string,
   actor: ActorAuthz,
   connectionId: string,
 ): Promise<Result<PublicConnection, JacklineError>> {
-  const teamResult = resolveTeamFilter(actor);
-  if (teamResult.isErr()) return err(teamResult.error);
-
-  const scoped = await assertConnectionInTeamScope(
-    tenantId,
-    connectionId,
-    teamResult.value,
-  );
+  const scoped = await requireScopedConnection(tenantId, actor, connectionId);
   if (scoped.isErr()) return err(scoped.error);
+
+  if (!isAdminRole(actor.role) && scoped.value.status !== "active") {
+    return err(
+      new ForbiddenError(
+        "This connection was paused by an admin; ask an admin to remove it",
+      ),
+    );
+  }
 
   const [row] = await db
     .delete(connections)
@@ -471,6 +538,36 @@ async function remove(
   return ok(toPublicConnection(row));
 }
 
+async function listEffectiveTools(
+  log: Logger,
+  tenantId: string,
+  actor: ActorAuthz,
+  connectionId: string,
+): Promise<Result<{ items: PublicEffectiveTool[] }, JacklineError>> {
+  const scoped = await requireScopedConnection(tenantId, actor, connectionId);
+  if (scoped.isErr()) return err(scoped.error);
+
+  const result = await resolveEffectiveTools(log, tenantId, connectionId);
+  if (result.isErr()) return err(result.error);
+  return ok({ items: result.value });
+}
+
+async function listUpstreamCredentials(
+  log: Logger,
+  tenantId: string,
+  actor: ActorAuthz,
+  connectionId: string,
+): Promise<Result<{ items: UpstreamCredentialStatus[] }, JacklineError>> {
+  const scoped = await requireScopedConnection(tenantId, actor, connectionId);
+  if (scoped.isErr()) return err(scoped.error);
+
+  return MyAccess.services.listUpstreamCredentialsForSubject(
+    log,
+    tenantId,
+    scoped.value.userId,
+  );
+}
+
 async function requireScopedConnection(
   tenantId: string,
   actor: ActorAuthz,
@@ -485,7 +582,8 @@ async function requireScopedConnection(
   }
 
   if (!isAdminRole(actor.role)) {
-    return err(new ForbiddenError("You can only access your own connections"));
+    // Same error as a missing row so members can't probe other users' ids.
+    return err(new NotFoundError("Connection not found"));
   }
 
   const teamResult = resolveTeamFilter(actor);
@@ -806,13 +904,17 @@ function toPublicGatewayCredential(row: SecretRow): PublicGatewayCredential {
   };
 }
 
-function gatewayMcpConfig(token: string): MintedGatewayCredential["mcp"] {
+/** Public MCP endpoint advertised to hosts (snippets + minted credentials). */
+function connectionMcpUrl(): string {
   const configResult = getConfig();
-  const url = configResult.isOk()
+  return configResult.isOk()
     ? publicMcpUrl(configResult.value)
     : "http://127.0.0.1:8081/mcp";
+}
+
+function gatewayMcpConfig(token: string): MintedGatewayCredential["mcp"] {
   return {
-    url,
+    url: connectionMcpUrl(),
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -832,6 +934,13 @@ async function mintCredential(
     connectionId,
   );
   if (connectionResult.isErr()) return err(connectionResult.error);
+  // Gateway tokens act as the connection's user; admins may inspect and
+  // revoke them but not mint one on someone else's connection.
+  if (connectionResult.value.userId !== actor.userId) {
+    return err(
+      new ForbiddenError("Gateway tokens can only be created on your own connection"),
+    );
+  }
 
   const boxResult = getSecretBox();
   if (boxResult.isErr()) return err(boxResult.error);
@@ -1090,6 +1199,8 @@ export const connectionServices = {
   list,
   create,
   get,
+  listEffectiveTools,
+  listUpstreamCredentials,
   update,
   delete: remove,
   attachRole,

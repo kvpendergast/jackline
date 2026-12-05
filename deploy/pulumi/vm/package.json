@@ -3,10 +3,13 @@
   "main": "index.ts",
   "dependencies": {
     "@pulumi/gcp": "^8.0.0",
-    "@pulumi/pulumi": "^3.273.0"
+    "@pulumi/pulumi": "^3.278.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.6.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2"
   }
 }

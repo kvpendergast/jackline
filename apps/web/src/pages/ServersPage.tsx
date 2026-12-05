@@ -39,7 +39,9 @@ import { ApiError } from "@/lib/api";
 import { jacklineApi } from "@/lib/jackline-api";
 
 export function ServersPage() {
-  const { tenantId } = useAuth();
+  const { tenantId, can } = useAuth();
+  const canSeeOAuthApps = can("oauth_apps:read");
+  const canManageOAuthApps = can("oauth_apps:manage");
   const [items, setItems] = useState<PublicServer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -67,15 +69,17 @@ export function ServersPage() {
 
   async function load() {
     if (!tenantId) return;
-    const [page, apps] = await Promise.all([
-      jacklineApi.listServers(tenantId),
-      jacklineApi
-        .listOAuthApps(tenantId)
-        .then((r) => r.items)
-        // Non-admins / older APIs: the selector is simply empty.
-        .catch(() => [] as PublicOAuthApp[]),
+    const [allServers, apps] = await Promise.all([
+      jacklineApi.listAllServers(tenantId),
+      canSeeOAuthApps
+        ? jacklineApi
+            .listOAuthApps(tenantId)
+            .then((r) => r.items)
+            // Older APIs: the selector is simply empty.
+            .catch(() => [] as PublicOAuthApp[])
+        : Promise.resolve([] as PublicOAuthApp[]),
     ]);
-    setItems(page.items);
+    setItems(allServers);
     setOauthApps(apps);
   }
 
@@ -122,7 +126,7 @@ export function ServersPage() {
       const result = await jacklineApi.syncServerTools(tenantId, id);
       await load();
       setInfo(
-        `Synced ${result.discovered} tool(s): ${result.created} created, ${result.updated} updated (new tools need review)`,
+        `Synced ${result.discovered} tool(s): ${result.created} created, ${result.updated} updated${result.removed ? `, ${result.removed} disabled (removed upstream)` : ""} (new tools need review)`,
       );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Sync failed");
@@ -193,6 +197,12 @@ export function ServersPage() {
                     <div className="min-w-0">
                       <div className="font-medium">{row.name}</div>
                       <MonoId>{row.id.slice(0, 8)}…</MonoId>
+                      {row.connectedAccountCount > 0 ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {row.connectedAccountCount} connected{" "}
+                          {row.connectedAccountCount === 1 ? "account" : "accounts"}
+                        </p>
+                      ) : null}
                       {row.source === "catalog" || row.connectorKey ? (
                         <div className="mt-1 flex flex-wrap gap-1">
                           {row.source === "catalog" ? (
@@ -286,10 +296,11 @@ export function ServersPage() {
         </Table>
       </section>
 
-      {tenantId ? (
+      {tenantId && canSeeOAuthApps ? (
         <OAuthAppsSection
           tenantId={tenantId}
           apps={oauthApps}
+          canManage={canManageOAuthApps}
           onChanged={load}
           onError={(m) => {
             setInfo(null);

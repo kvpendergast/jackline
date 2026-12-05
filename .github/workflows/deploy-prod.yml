@@ -27,7 +27,12 @@
 # (e.g. jackline-pulumi-jacklineMasterKey). CI lists that prefix and
 # `pulumi config set --secret` — add/rotate in GCP only.
 #
-# Jobs use environment: production (secrets + variables live on that Environment).
+# The deploy job uses environment: production (secrets + variables live on
+# that Environment). After it succeeds (including the in-script container
+# health wait), a separate create-release job tags a GitHub Release. That
+# job has contents: write only, does not use the production environment,
+# and cannot fail or slow the deploy (continue-on-error; runs after deploy).
+# Tag format: prod-YYYY-MM-DD-<shortsha>, with the date in America/Chicago (CT).
 name: Deploy prod
 
 on:
@@ -60,6 +65,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
+    outputs:
+      deploy_sha: ${{ steps.deploy-meta.outputs.deploy_sha }}
     env:
       DEPLOY_PATH: ${{ github.event.inputs.deploy_path || vars.JACKLINE_DEPLOY_PATH || 'vm' }}
       PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
@@ -77,8 +84,14 @@ jobs:
       # Prefer the commit that Publish images built; fall back for manual runs.
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
+      - name: Record deploy SHA
+        id: deploy-meta
+        run: |
+          set -euo pipefail
+          echo "deploy_sha=${DEPLOY_SHA}" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.DEPLOY_SHA }}
 
@@ -98,9 +111,9 @@ jobs:
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
           package-manager-cache: false
 
       - name: Install Pulumi CLI
@@ -283,3 +296,70 @@ jobs:
             ENV_PROD_SRC=/tmp/jackline.env.prod \
             GITHUB_TOKEN_FILE=/tmp/jackline-gh-token \
             bash /tmp/remote-deploy.sh"
+
+  # Creates a GitHub Release for the deployed commit. Isolated from deploy so
+  # a notes/tag failure cannot fail the workflow or hold the production env.
+  # Continue-on-error is a safety net; the script also exits 0 on skip.
+  create-release:
+    name: Create GitHub Release
+    needs: deploy
+    if: ${{ needs.deploy.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: write
+    env:
+      DEPLOY_SHA: ${{ needs.deploy.outputs.deploy_sha }}
+    steps:
+      - name: Create prod release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO="${GITHUB_REPOSITORY}"
+          SHA="${DEPLOY_SHA}"
+          if [[ ! "${SHA}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "DEPLOY_SHA is missing or not a full commit SHA: ${SHA:-empty}"
+            exit 1
+          fi
+
+          # Date is America/Chicago (CT), not UTC, so the tag matches the team's day.
+          DATE="$(TZ=America/Chicago date +%Y-%m-%d)"
+          SHORT_SHA="$(echo "${SHA}" | cut -c1-7)"
+          TAG="prod-${DATE}-${SHORT_SHA}"
+          TITLE="Prod ${DATE} (${SHORT_SHA})"
+
+          # Skip a same-day rerun, or a later redeploy of the same commit.
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; skipping"
+            exit 0
+          fi
+          existing="$(gh release list --repo "${REPO}" --limit 100 --json tagName --jq '.[].tagName' | grep -E "^prod-[0-9]{4}-[0-9]{2}-[0-9]{2}-${SHORT_SHA}$" || true)"
+          if [ -n "${existing}" ]; then
+            echo "A prod release for ${SHORT_SHA} already exists (${existing}); skipping"
+            exit 0
+          fi
+
+          # Use the previous GitHub Release as the notes start tag.
+          # Plain --generate-notes would otherwise start at the latest *git*
+          # tag, including unrelated tags such as cli-v*.
+          PREV="$(gh release list --repo "${REPO}" --limit 1 --json tagName --jq '.[0].tagName // empty')"
+
+          if [ -n "${PREV}" ]; then
+            gh release create "${TAG}" \
+              --repo "${REPO}" \
+              --target "${SHA}" \
+              --title "${TITLE}" \
+              --generate-notes \
+              --notes-start-tag "${PREV}"
+          else
+            # First production release: no prior GitHub Release. A short body
+            # avoids implicit start-at-latest-tag truncation. Later releases
+            # list PRs merged since this tag.
+            gh release create "${TAG}" \
+              --repo "${REPO}" \
+              --target "${SHA}" \
+              --title "${TITLE}" \
+              --notes "Initial production release of Jackline at ${SHORT_SHA}. Subsequent releases will list PRs merged since this tag."
+          fi

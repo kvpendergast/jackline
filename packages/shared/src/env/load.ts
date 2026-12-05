@@ -39,6 +39,9 @@ const ENV_KEYS = [
   "SMTP_PASS",
   "EMAIL_FROM",
   "REDIS_URL",
+  "JACKLINE_DEBUG_UPSTREAM_TOKENINFO",
+  "JACKLINE_AUDIT_CAPTURE_PAYLOADS",
+  "JACKLINE_PLATFORM_ADMINS",
 ] as const;
 
 let config: Env | undefined;

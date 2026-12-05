@@ -74,6 +74,34 @@ export {
   formatMcpToolName,
   sanitizeMcpNameSegment,
 } from "./mcp/toolName.js";
+
+export { escapeHtml } from "./html/escapeHtml.js";
+export {
+  UPSTREAM_ACCOUNT_ARG,
+  GOOGLE_USERINFO_URL,
+  normalizeAccountEmail,
+  isGoogleAuthorizeUrl,
+  googleAuthorizeExtraParams,
+  scopesWithOpenIdEmail,
+  decodeJwtPayload,
+  identityFromIdToken,
+  identityFromUserInfo,
+  chooseAccountLabel,
+  decideOAuthAccountWrite,
+  resolveUpstreamAccount,
+  formatAccountList,
+  stripAccountArg,
+  accountChoiceDescription,
+  injectAccountJsonSchema,
+  appendAccountDescription,
+  listAccountsToolName,
+  annotateToolResultWithAccount,
+  type UpstreamAccountRef,
+  type OAuthAccountMode,
+  type OAuthAccountIdentity,
+  type OAuthAccountDecision,
+  type AccountResolution,
+} from "./upstream/accounts.js";
 export {
   CONNECTOR_PRESETS,
   CONNECTOR_CATEGORIES,
@@ -90,6 +118,14 @@ export {
   safeLoginReturnTo,
   loginPathWithReturnTo,
 } from "./myAccess/safeReturnTo.js";
+export {
+  sanitizeUpstreamErrorDetail,
+  upstreamHttpStatusFromError,
+  classifyUpstreamAuthFailure,
+  UpstreamTokenRejectedError,
+  UPSTREAM_ERROR_PREVIEW_MAX,
+  type UpstreamAuthFailureClass,
+} from "./upstream/authFailure.js";
 export {
   myAccessReconnectUrl,
   formatUpstreamCredentialFailure,

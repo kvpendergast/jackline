@@ -4,15 +4,26 @@ import {
   BadRequestError,
   JacklineError,
   UpstreamCredentialFailureError,
+  upstreamHttpStatusFromError,
   type ToolHttpMethod,
 } from "@jackline/shared";
 import type { Logger } from "pino";
+import {
+  markSpanError,
+  setSpanAttributes,
+  SpanKind,
+  tracedFetch,
+  withSpan,
+} from "@jackline/observability";
+import { otelConfig } from "../observability.js";
 import type { GatewayConnectionContext } from "../auth/types.js";
 import {
   formatUpstreamError,
   isInvalidUpstreamTokenError,
   resolveUpstreamAuthHeaders,
   upstreamExpiredCredentialError,
+  upstreamTokenRejectedError,
+  type UpstreamAuthOptions,
   type UpstreamServerRow,
 } from "./upstreamClient.js";
 
@@ -73,10 +84,47 @@ async function executeHttpUpstream(
   binding: { toolId: string; pathTemplate: string },
   serverId: string,
 ): Promise<Result<{ status: number; pretty: string }, JacklineError>> {
+  // No URL/path attributes: path params and the query string carry tool args.
+  return withSpan(otelConfig, {
+    name: "jackline.upstream.http.call",
+    tracerName: "jackline-gateway",
+    kind: SpanKind.CLIENT,
+    attributes: {
+      "jackline.server.id": serverId,
+      "jackline.upstream.kind": "api",
+      "http.request.method": method,
+      "server.address": url.hostname,
+    },
+    fn: async () => {
+      const result = await executeHttpUpstreamUntraced(
+        log,
+        url,
+        method,
+        headers,
+        body,
+        binding,
+        serverId,
+      );
+      if (result.isErr()) markSpanError(result.error);
+      return result;
+    },
+  });
+}
+
+async function executeHttpUpstreamUntraced(
+  log: Logger,
+  url: URL,
+  method: ToolHttpMethod,
+  headers: Record<string, string>,
+  body: string | undefined,
+  binding: { toolId: string; pathTemplate: string },
+  serverId: string,
+): Promise<Result<{ status: number; pretty: string }, JacklineError>> {
   try {
     const init: RequestInit = { method, headers };
     if (body !== undefined) init.body = body;
-    const res = await fetch(url, init);
+    const res = await tracedFetch(otelConfig)(url, init);
+    setSpanAttributes({ "http.response.status_code": res.status });
     const text = await res.text();
     const contentType = res.headers.get("content-type") ?? "";
     let pretty = text;
@@ -126,6 +174,7 @@ export async function proxyHttpToolCall(
     pathTemplate: string;
   },
   args: Record<string, unknown>,
+  auth?: UpstreamAuthOptions,
 ): Promise<Result<CallToolResult, JacklineError>> {
   const { tenantId, connection, log } = ctx;
 
@@ -134,6 +183,7 @@ export async function proxyHttpToolCall(
     tenantId,
     connection.userId,
     server,
+    auth,
   );
   if (headersResult.isErr()) return err(headersResult.error);
 
@@ -185,6 +235,7 @@ export async function proxyHttpToolCall(
   );
 
   let result = first;
+  let retriedWithFreshToken = false;
   if (
     first.isErr() &&
     !(first.error instanceof UpstreamCredentialFailureError) &&
@@ -200,7 +251,7 @@ export async function proxyHttpToolCall(
       tenantId,
       connection.userId,
       server,
-      { forceRefresh: true },
+      { ...auth, forceRefresh: true },
     );
     if (refreshed.isErr()) return err(refreshed.error);
 
@@ -209,6 +260,7 @@ export async function proxyHttpToolCall(
         ...headers,
         ...refreshed.value,
       };
+      retriedWithFreshToken = true;
       result = await executeHttpUpstream(
         log,
         url,
@@ -227,6 +279,17 @@ export async function proxyHttpToolCall(
       server.authMethod === "oauth" &&
       isInvalidUpstreamTokenError(result.error.message)
     ) {
+      if (retriedWithFreshToken) {
+        log.warn(
+          {
+            serverId: server.id,
+            toolId: binding.toolId,
+            upstreamStatus: upstreamHttpStatusFromError(result.error),
+          },
+          "upstream HTTP rejected a freshly refreshed token",
+        );
+        return err(upstreamTokenRejectedError(server, result.error));
+      }
       return err(upstreamExpiredCredentialError(server));
     }
     return err(result.error);

@@ -1,9 +1,10 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   ClientKindSchema,
   ClientRegistrationTypeSchema,
   cursorPageSchema,
-  MembershipRoleSchema,
+  MembershipRoleInputSchema,
   MintedClientCredentialsSchema,
   PublicClientSchema,
 } from "@jackline/shared";
@@ -13,7 +14,6 @@ import {
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
 import { PaginationQuerySchema } from "../../lib/http/pagination.js";
-import { requireFullAdmin } from "../../lib/request/requireFullAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const ClientIdParamSchema = z
@@ -36,6 +36,9 @@ const CreateClientBodySchema = z
   .strictObject({
     name: z.string().min(1),
     kind: ClientKindSchema,
+    /** Required. Must be a role the caller can assign. */
+    apiRole: MembershipRoleInputSchema,
+    apiTeam: z.string().trim().min(1).max(100).nullable().optional(),
     ownerUserId: z.string().min(1).nullable().optional(),
     registrationType: ClientRegistrationTypeSchema.optional(),
   })
@@ -45,8 +48,8 @@ const UpdateClientBodySchema = z
   .strictObject({
     name: z.string().min(1).optional(),
     kind: ClientKindSchema.optional(),
-    apiRole: MembershipRoleSchema.optional(),
-    apiTeam: z.string().min(1).nullable().optional(),
+    apiRole: MembershipRoleInputSchema.optional(),
+    apiTeam: z.string().trim().min(1).max(100).nullable().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, {
     message: "At least one field is required",
@@ -70,16 +73,17 @@ const MintedCredentialsResponseSchema = successEnvelopeSchema(
 
 const RotateCredentialsBodySchema = z
   .strictObject({
-    apiRole: MembershipRoleSchema.optional(),
-    apiTeam: z.string().min(1).nullable().optional(),
+    apiRole: MembershipRoleInputSchema.optional(),
+    apiTeam: z.string().trim().min(1).max(100).nullable().optional(),
   })
   .openapi("RotateClientCredentialsBody");
 
 const clientNotFound = notFoundError("Client not found");
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/clients",
+  permission: "clients:read",
   tags: ["Clients"],
   summary: "List clients for the active tenant",
   request: {
@@ -97,11 +101,13 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/clients",
+  permission: "clients:create",
   tags: ["Clients"],
   summary: "Create a client (members: own interactive; admins: any)",
+  description: "apiRole is required and must be a role the caller can grant (`canAssignRole`). There is no default.",
   request: {
     headers: TenantIdHeaderSchema,
     body: {
@@ -120,9 +126,10 @@ const create = createRoute({
   },
 });
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/clients/{id}",
+  permission: "clients:read",
   tags: ["Clients"],
   summary: "Get a client by id",
   request: {
@@ -141,9 +148,10 @@ const get = createRoute({
   },
 });
 
-const update = createRoute({
+const update = defineRoute({
   method: "patch",
   path: "/clients/{id}",
+  permission: "clients:update",
   tags: ["Clients"],
   summary: "Update a client you manage",
   request: {
@@ -166,9 +174,10 @@ const update = createRoute({
   },
 });
 
-const remove = createRoute({
+const remove = defineRoute({
   method: "delete",
   path: "/clients/{id}",
+  permission: "clients:delete",
   tags: ["Clients"],
   summary: "Delete a client you manage",
   request: {
@@ -187,14 +196,14 @@ const remove = createRoute({
   },
 });
 
-const rotateCredentials = createRoute({
+const rotateCredentials = defineRoute({
   method: "post",
   path: "/clients/{id}/credentials",
+  permission: "clients:manage_credentials",
   tags: ["Clients"],
   summary: "Mint or rotate OAuth2 client credentials",
   description:
     "Only service clients can hold client_credentials. The client_secret is shown once. Existing access tokens for this client are revoked.",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ClientIdParamSchema,
@@ -215,14 +224,14 @@ const rotateCredentials = createRoute({
   },
 });
 
-const revokeCredentials = createRoute({
+const revokeCredentials = defineRoute({
   method: "delete",
   path: "/clients/{id}/credentials",
+  permission: "clients:manage_credentials",
   tags: ["Clients"],
   summary: "Revoke OAuth2 client credentials",
   description:
     "Clears the client_secret and revokes outstanding access tokens for this client.",
-  middleware: [requireFullAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: ClientIdParamSchema,

@@ -72,4 +72,43 @@ describe("createLogger", () => {
     assert.equal(info["stack_trace"], undefined);
     assert.equal(info["serviceContext"], undefined);
   });
+
+  it("redacts credentials but keeps ids queryable", async () => {
+    const chunks: string[] = [];
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        chunks.push(String(chunk));
+        callback();
+      },
+    }) as unknown as import("pino").DestinationStream;
+
+    const logger = createLogger({
+      logLevel: "info",
+      nodeEnv: "test",
+      service: "jackline-gateway",
+      destination,
+    });
+    logger.warn(
+      {
+        secretId: "sec_123",
+        serverId: "srv_1",
+        oauthError: "invalid_grant",
+        token: "tok-should-not-appear",
+        headers: { Authorization: "Bearer jkl_should_not_appear", "x-api-key": "k1" },
+        upstream: { access_token: "at-should-not-appear", refresh_token: "rt-should-not-appear" },
+        req: { headers: { authorization: "Bearer also-hidden", cookie: "sid=hidden" } },
+      },
+      "upstream OAuth token refresh failed",
+    );
+
+    await new Promise((r) => setImmediate(r));
+    const line = chunks.find((c) => c.includes("upstream OAuth"));
+    assert.ok(line, "expected a log line");
+    assert.doesNotMatch(line, /should-not-appear|also-hidden|sid=hidden|"k1"/);
+    const parsed = JSON.parse(line) as Record<string, unknown>;
+    assert.equal(parsed["secretId"], "sec_123");
+    assert.equal(parsed["serverId"], "srv_1");
+    assert.equal(parsed["oauthError"], "invalid_grant");
+    assert.equal(parsed["token"], "[REDACTED]");
+  });
 });

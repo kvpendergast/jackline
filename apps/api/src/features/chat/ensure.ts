@@ -84,6 +84,7 @@ export async function ensureJacklineChatClient(
         tenantId,
         ownerUserId: null,
         systemKey: JACKLINE_CHAT_SYSTEM_KEY,
+        apiRole: "member",
       })
       .returning();
     if (!row) {

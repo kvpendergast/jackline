@@ -40,6 +40,8 @@ import {
   ipQuotaMiddleware,
   tenantQuotaMiddleware,
 } from "./lib/request/quotaMiddleware.js";
+import { routeKey } from "./lib/authz/routeAccess.js";
+import { enforceAuthz } from "./lib/authz/enforceAuthz.js";
 
 const configResult = getConfig();
 if (configResult.isErr()) throw configResult.error;
@@ -78,20 +80,22 @@ app.on(["POST", "GET"], "/api/auth/*", async (c) => {
   const response = await auth.handler(c.req.raw);
   const authPath = new URL(c.req.url).pathname.replace(/^.*\/api\/auth/, "");
 
-  let providerId: string | null = null;
+  // Non-secret OAuth/SSO provider slug from the callback path (e.g. "google"),
+  // signed into a short-lived cookie — not a password.
+  let providerSlug: string | null = null;
   const oauth2Match = authPath.match(/^\/oauth2\/callback\/([^/]+)/);
   const socialMatch = authPath.match(/^\/callback\/([^/]+)/);
   const isOAuthCallback = Boolean(oauth2Match?.[1] || socialMatch?.[1]);
   if (oauth2Match?.[1]) {
-    providerId = oauth2Match[1];
+    providerSlug = oauth2Match[1];
   } else if (socialMatch?.[1]) {
-    providerId = socialMatch[1];
+    providerSlug = socialMatch[1];
   } else if (
     authPath === "/sign-in/email" &&
     c.req.method === "POST" &&
     response.ok
   ) {
-    providerId = CREDENTIAL_PROVIDER_ID;
+    providerSlug = CREDENTIAL_PROVIDER_ID;
   }
 
   if (isOAuthCallback && response.status >= 300 && response.status < 400) {
@@ -103,7 +107,7 @@ app.on(["POST", "GET"], "/api/auth/*", async (c) => {
         if (error) {
           c.get("requestContext").log.warn(
             {
-              providerId,
+              providerSlug,
               error,
               errorDescription: target.searchParams.get("error_description"),
             },
@@ -121,7 +125,7 @@ app.on(["POST", "GET"], "/api/auth/*", async (c) => {
     response.ok ||
     (isOAuthCallback && response.status >= 300 && response.status < 400);
 
-  if (!providerId || !providerCookieOk) {
+  if (!providerSlug || !providerCookieOk) {
     return response;
   }
 
@@ -133,7 +137,7 @@ app.on(["POST", "GET"], "/api/auth/*", async (c) => {
   const headers = new Headers(response.headers);
   headers.append(
     "Set-Cookie",
-    loginProviderCookieHeader(providerId, cfg.value.BETTER_AUTH_SECRET, {
+    loginProviderCookieHeader(providerSlug, cfg.value.BETTER_AUTH_SECRET, {
       secure: cfg.value.BETTER_AUTH_URL.startsWith("https://"),
     }),
   );
@@ -188,8 +192,18 @@ const tenantV1 = createJacklineApp();
 tenantV1.use("*", tenantContextMiddleware);
 tenantV1.use("*", tenantQuotaMiddleware());
 for (const feature of tenantV1Features) {
-  for (const { route, handler } of feature.routes) {
-    tenantV1.openapi(route, handler);
+  for (const { route, handler, access } of feature.routes) {
+    // Deny by default: the declared permission must be granted before the
+    // handler (and its service-level ownership checks) run.
+    tenantV1.openapi(
+      {
+        ...route,
+        middleware: [
+          enforceAuthz(routeKey(route.method, `/api/v1${route.path}`), access),
+        ],
+      },
+      handler,
+    );
   }
 }
 v1.route("/", tenantV1);

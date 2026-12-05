@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { genericOAuth } from "better-auth/plugins";
 import type { GenericOAuthConfig } from "better-auth/plugins/generic-oauth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -7,6 +8,15 @@ import { count, eq } from "drizzle-orm";
 import { createSecretBox } from "@jackline/crypto";
 import { db, schema, ssoConfigs, tenants } from "@jackline/db";
 import { getConfig, webTrustedOrigins } from "@jackline/shared";
+import {
+  autoVerifyPasswordSignIn,
+  isEmailVerificationBypassed,
+} from "./emailVerificationBypass.js";
+import {
+  decideTenantSsoAccountCreate,
+  emailsCreatedInRequest,
+  recordUserCreatedInRequest,
+} from "./tenantSsoLinkGuard.js";
 
 export type VerificationEmailSender = (input: {
   to: string;
@@ -213,9 +223,48 @@ function buildAuth(
     onAPIError: {
       errorURL: `${webOrigin}/login`,
     },
+    // Tenant SSO providers must never link onto an existing user: their IdP is
+    // tenant-admin controlled and can assert any verified email. Enforced at
+    // the account-row write so it covers implicit linking, linkSocial and
+    // ID-token sign-in alike (see tenantSsoLinkGuard.ts).
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (data, ctx) => {
+            recordUserCreatedInRequest(ctx, data.email);
+          },
+        },
+      },
+      account: {
+        create: {
+          before: async (data, ctx) => {
+            const target = ctx
+              ? await ctx.context.internalAdapter.findUserById(data.userId)
+              : null;
+            const decision = decideTenantSsoAccountCreate({
+              providerId: data.providerId,
+              targetUserEmail: target?.email ?? null,
+              emailsCreatedThisRequest: emailsCreatedInRequest(ctx),
+            });
+            if (decision.isErr()) {
+              ctx?.context.logger.warn("tenant SSO account link refused", {
+                providerId: data.providerId,
+                reason: decision.error.reason,
+              });
+              throw new APIError("FORBIDDEN", {
+                code: decision.error.code,
+                message: decision.error.message,
+              });
+            }
+          },
+        },
+      },
+    },
     account: {
       accountLinking: {
         enabled: true,
+        // Only the platform Google provider is trusted. Tenant SSO providers
+        // (`oidc-<tenantId>`) additionally can't link at all (databaseHooks).
         trustedProviders: ["google"],
         // Keep true: otherwise an attacker can register email+password
         // (unverified), wait for the real owner to sign in with Google, get
@@ -247,6 +296,36 @@ function buildAuth(
       requireEmailVerification: true,
     },
     socialProviders,
+    hooks: {
+      // No email provider configured: verification links can never arrive, so
+      // let a correct password sign-in verify the account (see
+      // emailVerificationBypass.ts). Inactive once email delivery is ready.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/sign-in/email") return;
+        const body = (ctx.body ?? {}) as { email?: unknown; password?: unknown };
+        await autoVerifyPasswordSignIn(body, {
+          isBypassed: isEmailVerificationBypassed,
+          findPasswordUser: async (email) => {
+            const found = await ctx.context.internalAdapter.findUserByEmail(
+              email,
+              { includeAccounts: true },
+            );
+            if (!found) return null;
+            const credential = found.accounts.find(
+              (a) => a.providerId === "credential",
+            );
+            return { user: found.user, passwordHash: credential?.password };
+          },
+          verifyPassword: (hash, password) =>
+            ctx.context.password.verify({ hash, password }),
+          markVerified: async (userId) => {
+            await ctx.context.internalAdapter.updateUser(userId, {
+              emailVerified: true,
+            });
+          },
+        });
+      }),
+    },
     plugins:
       oauthConfigs.length > 0
         ? [genericOAuth({ config: oauthConfigs })]
@@ -332,6 +411,26 @@ export async function createHumanUserWithSession(input: {
         emailVerified?: boolean;
       };
     };
+    // No email provider: sign in right away (which verifies the account via
+    // the sign-in hook) instead of waiting for a link that can't be sent.
+    if (await isEmailVerificationBypassed()) {
+      const signInResponse = await auth.api.signInEmail({
+        body: { email: input.email, password: input.password },
+        asResponse: true,
+      });
+      if (signInResponse.ok) {
+        return {
+          ok: true,
+          user: {
+            id: signUpJson.user.id,
+            email: signUpJson.user.email,
+            name: signUpJson.user.name,
+            emailVerified: true,
+          },
+          authResponse: signInResponse,
+        };
+      }
+    }
     return {
       ok: true,
       user: {
@@ -357,11 +456,15 @@ export async function createHumanUserWithSession(input: {
   const hash = await ctx.password.hash(input.password);
   let createdUser: CreatedHumanUser;
   try {
-    const row = await ctx.internalAdapter.createUser({
-      email: normalizedEmail,
-      name: input.name,
-      emailVerified: false,
-    });
+    // Better Auth 1.7 requires a provisioning source (same one public email signup uses).
+    const row = await ctx.internalAdapter.createUser(
+      {
+        email: normalizedEmail,
+        name: input.name,
+        emailVerified: false,
+      },
+      { method: "email-password" },
+    );
     if (!row) {
       return { ok: false, message: "Failed to create user" };
     }

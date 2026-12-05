@@ -1,0 +1,9 @@
+---
+description: PR titles, type labels, and release notes
+alwaysApply: true
+---
+Follow AGENTS.md §13.
+
+- Every PR needs one type label: `type: feature`, `type: fix`, `type: security`, `type: chore`, or `type: docs`. CI fails without one (Dependabot is exempt).
+- The PR title is the GitHub release-note line after a prod deploy. Keep it clear. Security titles describe the improvement, not exploit details.
+- Use `skip-release-notes` to omit a PR from the changelog. Commit with the GitHub noreply address; no personal emails, secrets, or production values in the repo.

@@ -16,11 +16,11 @@
   },
   "dependencies": {
     "@jackline/shared": "workspace:*",
-    "nodemailer": "^10.1.7"
+    "nodemailer": "^10.6.1"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
 }

@@ -1,4 +1,5 @@
 import { err, ok, type Result } from "neverthrow";
+import { parseOrgRole } from "@jackline/authz";
 import { ForbiddenError, type JacklineError } from "@jackline/shared";
 
 /** Caller membership used for team-scoped and ownership authz. */
@@ -8,26 +9,23 @@ export type ActorAuthz = {
   team: string | null;
 };
 
+/** Owner, admin or team admin (legacy: full_admin / delegated_admin). */
 export function isAdminRole(role: string): boolean {
-  return role === "full_admin" || role === "delegated_admin";
+  const parsed = parseOrgRole(role);
+  return parsed === "owner" || parsed === "admin" || parsed === "team_admin";
 }
 
 /**
- * Returns a team name to filter by for `delegated_admin`, or `null` for
- * `full_admin` (no filter). Errors if delegated without a team.
- * Members get `null` here — callers should apply self-ownership filters.
+ * Returns a team name to filter by for team admins, or `null` for owners and
+ * admins (no filter). Errors if a team admin has no team. Members get `null`
+ * here: callers apply self-ownership filters.
  */
 export function resolveTeamFilter(
   actor: ActorAuthz,
 ): Result<string | null, JacklineError> {
-  if (actor.role === "full_admin") {
-    return ok(null);
-  }
-  if (actor.role === "delegated_admin") {
+  if (parseOrgRole(actor.role) === "team_admin") {
     if (!actor.team) {
-      return err(
-        new ForbiddenError("delegated_admin must belong to a team"),
-      );
+      return err(new ForbiddenError("team admin must belong to a team"));
     }
     return ok(actor.team);
   }

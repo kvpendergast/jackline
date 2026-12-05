@@ -1,0 +1,11 @@
+---
+description: neverthrow error handling in Jackline services and libs
+globs: apps/api/src/**/*.ts,apps/gateway/src/**/*.ts,packages/*/src/**/*.ts
+alwaysApply: false
+---
+Follow AGENTS.md §4.
+
+- Services/libs return `Result` / `ResultAsync` with `JacklineError` subclasses; no `throw` (except to roll back inside `db.transaction`, converted at the boundary).
+- Wrap DB calls; don't let rejected promises escape a `Result` function.
+- Handlers: `if (result.isErr()) throw result.error;` — HTTP mapping happens once in `jacklineOnError` / gateway `app.onError`.
+- No swallowed errors; `.catch(() => undefined)` only for cleanup like `close()`.

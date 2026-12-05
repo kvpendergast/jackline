@@ -17,6 +17,10 @@
 # (GCP Pulumi + Cloud SQL is one recipe — see deploy/pulumi/README.md).
 #
 # Live VM updates: use deploy/scripts/remote-deploy.sh (not `up --build -d`).
+# That script sets JACKLINE_CFG_SHA_* and stores the value in
+# dev.jackline.effective-config-sha. The hash ignores the image tag (compared
+# separately by image ID) and JACKLINE_*_IMAGE env entries, which change every
+# commit even when the service config does not.
 #
 # HTTPS: set JACKLINE_SITE_ADDRESS / JACKLINE_DOCS_SITE_ADDRESS to bare hostnames
 # (no http://) and open ports 80 + 443. See apps/docs/pages/self-hosting.mdx.
@@ -24,6 +28,19 @@
 # Dev / try-it stack: deploy/docker-compose.yml + Dockerfile.dev
 
 name: jackline
+
+# Docker json-file logs, bounded (the default driver never rotates), with the
+# container name and Compose service written into every line's "attrs" so log
+# shippers can tell containers apart. `docker logs` / `compose logs` keep
+# working. On the GCP VM the OpenTelemetry Collector (compose.otel.yml) tails
+# these files into Cloud Logging. Changing this rolls every service once.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    tag: "{{.Name}}"
+    labels: "com.docker.compose.service"
 
 services:
   migrate:
@@ -37,6 +54,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL}
     restart: "no"
+    logging: *default-logging
 
   api:
     image: ${JACKLINE_API_IMAGE:-ghcr.io/kvpendergast/jackline-api:latest}
@@ -52,6 +70,8 @@ services:
       API_PORT: 8080
       NODE_ENV: production
       JACKLINE_INTERNAL_MCP_URL: http://gateway:8081/mcp
+    labels:
+      dev.jackline.effective-config-sha: ${JACKLINE_CFG_SHA_API:-unset}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -63,6 +83,7 @@ services:
       # Cold start (tsx + auth/redis) on a busy VM after image pull can exceed 20s.
       start_period: 60s
     restart: unless-stopped
+    logging: *default-logging
 
   gateway:
     image: ${JACKLINE_GATEWAY_IMAGE:-ghcr.io/kvpendergast/jackline-gateway:latest}
@@ -77,6 +98,8 @@ services:
       GATEWAY_HOST: 0.0.0.0
       GATEWAY_PORT: 8081
       NODE_ENV: production
+    labels:
+      dev.jackline.effective-config-sha: ${JACKLINE_CFG_SHA_GATEWAY:-unset}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -87,6 +110,7 @@ services:
       retries: 12
       start_period: 60s
     restart: unless-stopped
+    logging: *default-logging
 
   web:
     image: ${JACKLINE_WEB_IMAGE:-ghcr.io/kvpendergast/jackline-web:latest}
@@ -94,6 +118,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: web
+    labels:
+      dev.jackline.effective-config-sha: ${JACKLINE_CFG_SHA_WEB:-unset}
     depends_on:
       - api
     healthcheck:
@@ -103,6 +129,7 @@ services:
       retries: 5
       start_period: 5s
     restart: unless-stopped
+    logging: *default-logging
 
   docs:
     image: ${JACKLINE_DOCS_IMAGE:-ghcr.io/kvpendergast/jackline-docs:latest}
@@ -110,6 +137,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: docs
+    labels:
+      dev.jackline.effective-config-sha: ${JACKLINE_CFG_SHA_DOCS:-unset}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null"]
       interval: 10s
@@ -117,6 +146,7 @@ services:
       retries: 5
       start_period: 5s
     restart: unless-stopped
+    logging: *default-logging
 
   caddy:
     image: caddy:2.9-alpine
@@ -127,6 +157,8 @@ services:
       JACKLINE_SITE_ADDRESS: ${JACKLINE_SITE_ADDRESS:-http://localhost}
       JACKLINE_DOCS_SITE_ADDRESS: ${JACKLINE_DOCS_SITE_ADDRESS:-http://docs.localhost}
       JACKLINE_CADDY_GLOBAL_OPTIONS: ${JACKLINE_CADDY_GLOBAL_OPTIONS:-}
+    labels:
+      dev.jackline.effective-config-sha: ${JACKLINE_CFG_SHA_CADDY:-unset}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -137,6 +169,7 @@ services:
       - web
       - docs
     restart: unless-stopped
+    logging: *default-logging
 
 volumes:
   caddy_data:

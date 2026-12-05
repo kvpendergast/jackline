@@ -28,6 +28,28 @@ describe("resolveOtelConfig", () => {
     }
   });
 
+  it("appends /v1/traces to a bare OTLP base URL", () => {
+    const result = resolveOtelConfig({
+      serviceName: "jackline-gateway",
+      otlpEndpoint: "http://otel-collector:4318",
+    });
+    assert.equal(result.isOk(), true);
+    if (result.isOk()) {
+      assert.equal(
+        result.value.otlpEndpoint,
+        "http://otel-collector:4318/v1/traces",
+      );
+    }
+  });
+
+  it("rejects an invalid endpoint URL", () => {
+    const result = resolveOtelConfig({
+      serviceName: "jackline-api",
+      otlpEndpoint: "not a url",
+    });
+    assert.equal(result.isErr(), true);
+  });
+
   it("rejects invalid sampler ratio", () => {
     const result = resolveOtelConfig({
       serviceName: "jackline-api",

@@ -7,6 +7,8 @@ export type MockUpstream = {
   baseUrl: string;
   /** Upstream tool name Jackline will call (must match the Jackline tools.name). */
   toolName: string;
+  /** W3C traceparent header of every request received (tracing tests). */
+  seenTraceparents: string[];
   stop: () => Promise<void>;
 };
 
@@ -15,8 +17,11 @@ export type MockUpstream = {
  * Mirrors the gateway's per-request transport pattern (stateless JSON responses).
  */
 export async function startMockUpstreamMcp(toolName = "echo"): Promise<MockUpstream> {
+  const seenTraceparents: string[] = [];
   const httpServer: Server = createServer(async (req, res) => {
     try {
+      const traceparent = req.headers["traceparent"];
+      if (typeof traceparent === "string") seenTraceparents.push(traceparent);
       const chunks: Buffer[] = [];
       for await (const chunk of req) {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -83,10 +88,10 @@ export async function startMockUpstreamMcp(toolName = "echo"): Promise<MockUpstr
         await mcp.close().catch(() => undefined);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      console.error("mock upstream request failed:", err);
       res.statusCode = 500;
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ error: message }));
+      res.end(JSON.stringify({ error: "internal error" }));
     }
   });
 
@@ -105,6 +110,7 @@ export async function startMockUpstreamMcp(toolName = "echo"): Promise<MockUpstr
   return {
     baseUrl: `http://127.0.0.1:${port}/mcp`,
     toolName,
+    seenTraceparents,
     stop: async () =>
       new Promise<void>((resolve, reject) => {
         httpServer.close((err) => (err ? reject(err) : resolve()));

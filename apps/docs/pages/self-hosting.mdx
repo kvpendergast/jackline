@@ -113,6 +113,29 @@ For a small always-on (or destroy-when-idle) instance on Google Cloud, see **[de
 
 CI can deploy on merge to `main` via Workload Identity Federation. Live VM updates go through `deploy/scripts/remote-deploy.sh` (rolling health check). Do not use `docker compose up --build -d` on an already-running production VM — that replaces containers in place.
 
+#### Logs in Cloud Logging
+
+Every container logs to Docker's `json-file` driver, so `docker compose logs` keeps working. On the GCP VM, the OpenTelemetry Collector from `deploy/compose.otel.yml` tails those files and ships them to Cloud Logging under the log name `jackline`:
+
+- API and gateway lines (pino JSON) arrive as `jsonPayload`, so fields like `msg`, `serverId`, `secretId`, `oauthError` and `level` are queryable.
+- Severity comes from the pino level.
+- `labels.compose_service` (`api`, `gateway`, `web`, `docs`, `migrate`, `caddy`, `otel-collector`) and `labels.container_name` identify the container.
+- When tracing is on, each line links to its Cloud Trace span.
+
+Example Logs Explorer queries:
+
+```text
+logName="projects/YOUR_PROJECT/logs/jackline"
+labels.compose_service="gateway"
+jsonPayload.msg="upstream OAuth token refresh failed"
+```
+
+```text
+logName="projects/YOUR_PROJECT/logs/jackline" AND severity>=ERROR
+```
+
+The VM's service account needs `roles/logging.logWriter`, plus `roles/cloudtrace.agent` for traces. See the Pulumi README for the one-time grants. Credential-shaped fields (`authorization`, `cookie`, `token`, `access_token`, `refresh_token`, `password`, `client_secret`, `apiKey`, …) are redacted before a line is written.
+
 ### Gateway split (data plane separate)
 
 Publish MCP on its own port/host; Caddy serves UI + API only:
@@ -161,6 +184,37 @@ JACKLINE_PUBLIC_MCP_URL=https://jackline.example.com/mcp
 3. Recreate the stack (keep `compose.postgres.yml` if you use bundled Postgres).
 
 Certificates persist in the `caddy_data` volume.
+
+## Tracing (OpenTelemetry)
+
+Traces are optional and off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env.prod` (or `.env`) to any OTLP/HTTP receiver, such as an OpenTelemetry Collector, Jaeger, Grafana Tempo, or Honeycomb:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318   # /v1/traces is appended
+OTEL_TRACES_SAMPLER_ARG=0.1                              # sample 10% of new traces
+# OTEL_EXPORTER_OTLP_HEADERS=x-honeycomb-team=YOUR_KEY   # hosted backends
+# OTEL_RESOURCE_ATTRIBUTES=deployment.environment=prod
+```
+
+Each MCP `tools/call` becomes one trace. It covers the gateway request, auth, the policy check, a `jackline.tool.call` span with `jackline.tool.outcome` (`success` / `deny` / `error`), the upstream MCP or HTTP call, and the Postgres queries. Incoming W3C `traceparent` headers are continued and forwarded upstream. Spans carry IDs (tenant, connection, server, tool) and never tool arguments, results, tokens, or emails. When the variable is unset, nothing is exported and tracing costs nothing.
+
+The GCP VM recipe (`deploy/compose.otel.yml`) already runs a collector that forwards traces to Cloud Trace. See the [README](https://github.com/kvpendergast/jackline#tracing-opentelemetry) for the span reference.
+
+## Audit log
+
+Every MCP tool call through the gateway writes an audit row: tool, connection, user, outcome, error code and latency. Owners and admins see the tenant's audit log (team admins see their team's events); members see only their own events.
+
+By default the gateway does **not** store tool arguments or upstream results; the row keeps payload sizes and the upstream `isError` flag instead. To capture raw payloads for debugging, set on the gateway:
+
+```bash
+JACKLINE_AUDIT_CAPTURE_PAYLOADS=true
+```
+
+Captured payloads are truncated to 32k characters, can contain user data (email bodies, documents), and are shown to owners and admins only (team admins and members never see them). Rows written while capture was on keep their payloads after you turn it off.
+
+### Platform operators (multi-tenant)
+
+In `JACKLINE_TENANCY=multi`, deployment-wide settings such as outbound email can only be changed by platform operators, listed by email in `JACKLINE_PLATFORM_ADMINS` (comma-separated, e.g. `ops@example.com`). Organization roles never grant this. In single-tenant installs the organization's owner is the operator and the variable is ignored.
 
 ## Local development (no Docker)
 

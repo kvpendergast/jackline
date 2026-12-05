@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import {
   BadRequestError,
+  escapeHtml,
   getConfig,
   MCP_OAUTH_AUTHORIZE_CONSENT_PATH,
   mcpOauthIssuerUrl,
@@ -14,15 +15,6 @@ import {
   mcpOauthServices,
   type AuthorizeQuery,
 } from "./service.js";
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function parseAuthorizeQuery(
   raw: Record<string, string>,

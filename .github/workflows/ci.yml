@@ -21,15 +21,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
           cache: pnpm
 
       - name: Install dependencies
@@ -44,15 +44,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
           cache: pnpm
 
       - name: Install dependencies
@@ -67,15 +67,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
           cache: pnpm
 
       - name: Install dependencies
@@ -106,15 +106,15 @@ jobs:
           --health-retries 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
           cache: pnpm
 
       - name: Install dependencies
@@ -128,13 +128,30 @@ jobs:
           POSTGRES_HOST: 127.0.0.1
           POSTGRES_PORT: 5432
 
+  shell:
+    name: shell
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: shellcheck
+        run: shellcheck deploy/scripts/remote-deploy.sh deploy/scripts/deploy-skip.test.sh
+
+      - name: Deploy skip-logic tests
+        run: bash deploy/scripts/deploy-skip.test.sh
+
   betterleaks:
     name: betterleaks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       # Official Betterleaks binary (Gitleaks successor). No license secret
       # required for private repos.
@@ -159,3 +176,52 @@ jobs:
           --redact
           --confidence medium
           --no-banner
+
+  # Builds every production image target and the dev image, but does not push.
+  # Publish images only runs on main, so this is what catches Dockerfile
+  # breakage (missing Corepack, failed pnpm install, docs/web build) on a PR.
+  docker:
+    name: docker (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            file: deploy/Dockerfile
+            target: api
+          - name: gateway
+            file: deploy/Dockerfile
+            target: gateway
+          - name: web
+            file: deploy/Dockerfile
+            target: web
+          - name: docs
+            file: deploy/Dockerfile
+            target: docs
+          - name: migrate
+            file: deploy/Dockerfile
+            target: migrate
+          - name: dev
+            file: deploy/Dockerfile.dev
+            target: dev
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image (no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          push: false
+          load: false
+          cache-from: type=gha,scope=ci-docker-${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=ci-docker-${{ matrix.name }}
+          provenance: false
+          sbom: false

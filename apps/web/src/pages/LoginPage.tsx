@@ -19,6 +19,8 @@ function oauthErrorMessage(code: string, description?: string | null): string {
   switch (code) {
     case "account_not_linked":
       return "This Google email matches an existing password account that is not verified yet. Sign in with email and password first — we will send a verification link — then try Google again.";
+    case "sso_account_not_linked":
+      return "Single sign-on could not be used for this account. Sign in the way you did before, or ask your organization admin for help.";
     case "unable_to_create_user":
       return "Could not create your account from Google. Try again or use email and password.";
     case "unable_to_create_session":
@@ -163,8 +165,8 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await authClient.signIn.oauth2({
-        providerId,
+      await authClient.signIn.social({
+        provider: providerId,
         callbackURL: authCompleteRedirect(
           "login",
           inviteToken.trim() || undefined,
@@ -262,7 +264,7 @@ export function LoginPage() {
 }
 
 export function SignupPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, refresh } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const oauthError = searchParams.get("error");
@@ -277,6 +279,7 @@ export function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [signupOpen, setSignupOpen] = useState<boolean | null>(null);
+  const [verificationSkipped, setVerificationSkipped] = useState(false);
 
   const googleProvider = providers.find((p) => p.providerId === PLATFORM_GOOGLE_ID);
 
@@ -289,6 +292,10 @@ export function SignupPage() {
       .signupStatus()
       .then((s) => setSignupOpen(s.open))
       .catch(() => setSignupOpen(false));
+    void jacklineApi
+      .getEmailDeliveryStatus()
+      .then((s) => setVerificationSkipped(s.verificationSkipped))
+      .catch(() => setVerificationSkipped(false));
   }, []);
 
   useEffect(() => {
@@ -310,7 +317,18 @@ export function SignupPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await jacklineApi.signup({ name, email, password, organizationName });
+      const result = await jacklineApi.signup({
+        name,
+        email,
+        password,
+        organizationName,
+      });
+      if (result.user.emailVerified) {
+        // No email provider: the API skipped verification and signed us in.
+        await refresh();
+        navigate("/auth/complete?intent=login", { replace: true });
+        return;
+      }
       navigate("/verify-email", { replace: true, state: { email } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
@@ -345,7 +363,7 @@ export function SignupPage() {
   return (
     <AuthScreen
       title="Create organization"
-      subtitle="Spin up a tenant and the first full_admin."
+      subtitle="Spin up a tenant and its first owner."
       footer={
         <>
           Already have an account?{" "}
@@ -404,6 +422,12 @@ export function SignupPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
+        {verificationSkipped ? (
+          <p className="text-xs text-muted-foreground">
+            Email isn't configured on this instance, so your email address
+            won't be verified. Set up Settings → Email before inviting others.
+          </p>
+        ) : null}
         {error ? <p className="text-sm text-deny">{error}</p> : null}
         <Button type="submit" className="w-full" disabled={submitting}>
           {submitting ? "Creating…" : "Create organization"}

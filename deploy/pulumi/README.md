@@ -31,27 +31,63 @@ Point DNS A/AAAA for your domain (and `docs.<domain>` unless you set `docsDomain
 
 ### Logs (Cloud Logging)
 
-Apps always emit structured JSON to **stdout**. On the VM path, [OpenTelemetry Collector Contrib](../compose.otel.yml) tails Docker `json-file` logs and exports them to **Cloud Logging** (and receives OTLP traces on `:4318` for Cloud Trace).
+Apps always emit structured JSON to **stdout**. Every service uses Docker's `json-file` driver (rotated at 10 MB × 5, see `x-logging` in [`compose.prod.yml`](../compose.prod.yml)), so `docker compose logs` keeps working on the VM. The driver's `tag` / `labels` options stamp each line with the container name and Compose service. [OpenTelemetry Collector Contrib](../compose.otel.yml) tails `/var/lib/docker/containers/*/*-json.log` and exports to **Cloud Logging** with log name `jackline`. It also receives OTLP traces on `:4318` for **Cloud Trace**.
 
-**One-time IAM** (CI cannot bind these — grant once as a project owner):
+What lands in Cloud Logging ([`logging/otel-collector-config.yaml`](../logging/otel-collector-config.yaml)):
+
+| LogEntry field | Source |
+| --- | --- |
+| `jsonPayload` | The pino JSON line (`msg`, `service`, `serverId`, `secretId`, `oauthError`, `level`, `err`, `stack_trace`, …). Non-JSON lines (nginx) become `textPayload`. |
+| `severity` | Pino's numeric `level` (30 is INFO, 40 is WARNING, 50 is ERROR, 60 is CRITICAL). Caddy's string levels map too. |
+| `labels.compose_service` / `labels.container_name` | `api`, `gateway`, `web`, `docs`, `migrate`, `caddy`, `otel-collector` / `jackline-gateway-1`, … |
+| `trace` / `spanId` | `trace_id` / `span_id` from the line, written as `projects/<project>/traces/<id>`, so Logs Explorer links to the Cloud Trace span. Needs OTLP tracing on (it is on this recipe). |
+| `timestamp` | Docker's write time |
+| `resource` | `gce_instance` (needed for Error Reporting) |
+
+The collector runs as **uid 0 with all capabilities dropped**. Docker keeps container log directories `root:root 0710` with files `0640`, which the image's default non-root user cannot read. Before this change, filelog matched nothing and no app logs reached Cloud Logging. File offsets persist in the `otelcol-storage` volume, so a collector restart resumes where it left off.
+
+Credential-shaped keys (`authorization`, `cookie`, `token`, `access_token`, `refresh_token`, `id_token`, `password`, `secret`, `client_secret`, `apiKey`, `x-api-key`, …) are redacted by pino at the top level, one level down, and under `headers` (see `LOG_REDACT_PATHS` in `packages/observability/src/logger.ts`). IDs such as `secretId` are kept.
+
+**One-time IAM** (Pulumi does not bind project roles because the CI deploy SA lacks `resourcemanager.projectIamAdmin`; grant once as a project owner):
 
 ```bash
-PROJECT="$(gcloud config get-value project)"
+PROJECT=mesh-505410   # or: "$(gcloud config get-value project)"
 VM_SA="jackline-vm@${PROJECT}.iam.gserviceaccount.com"
 gcloud projects add-iam-policy-binding "$PROJECT" \
-  --member="serviceAccount:${VM_SA}" --role="roles/logging.logWriter"
+  --member="serviceAccount:${VM_SA}" --role="roles/logging.logWriter" --condition=None
 gcloud projects add-iam-policy-binding "$PROJECT" \
-  --member="serviceAccount:${VM_SA}" --role="roles/cloudtrace.agent"
+  --member="serviceAccount:${VM_SA}" --role="roles/cloudtrace.agent" --condition=None
+# Check what the SA already has:
+gcloud projects get-iam-policy "$PROJECT" --flatten="bindings[].members" \
+  --filter="bindings.members:serviceAccount:${VM_SA}" --format="value(bindings.role)"
 ```
+
+The VM's access scopes already include `logging.write` and `trace.append` (`vm/index.ts`).
 
 **Logs Explorer** (project that owns the VM):
 
 ```text
-resource.type="gce_instance"
-jsonPayload.service="jackline-api"
+logName="projects/YOUR_PROJECT/logs/jackline"
+labels.compose_service="gateway"
+jsonPayload.msg="upstream OAuth token refresh failed"
 ```
 
-Gateway: `jsonPayload.service="jackline-gateway"`. Broader: `jsonPayload.msg!=""` or log name `projects/YOUR_PROJECT/logs/jackline`.
+```text
+logName="projects/YOUR_PROJECT/logs/jackline"
+jsonPayload.service="jackline-api" AND severity>=ERROR
+```
+
+```text
+logName="projects/YOUR_PROJECT/logs/jackline"
+jsonPayload.secretId="SECRET_ID" OR jsonPayload.serverId="SERVER_ID"
+```
+
+```text
+logName="projects/YOUR_PROJECT/logs/jackline"
+trace="projects/YOUR_PROJECT/traces/TRACE_ID"
+```
+
+Collector health, if logs stop: `sudo docker compose -p jackline logs --tail=100 otel-collector` on the VM. Look for `permission denied` (log dir) or `PermissionDenied` from the exporter (IAM).
 
 Self-host / non-GCP: omit `-f deploy/compose.otel.yml`, or edit [`logging/otel-collector-config.yaml`](../logging/otel-collector-config.yaml) exporters (Loki, OTLP, Jaeger, …). Jackline does not depend on a cloud logging SDK.
 

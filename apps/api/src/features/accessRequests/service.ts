@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { parseOrgRole } from "@jackline/authz";
 import { err, ok, type Result } from "neverthrow";
 import type { Logger } from "pino";
 import {
@@ -94,15 +95,19 @@ async function notifyApprovers(
     .where(
       and(
         eq(memberships.tenantId, tenantId),
-        or(
-          eq(memberships.role, "full_admin"),
-          eq(memberships.role, "delegated_admin"),
-        ),
+        inArray(memberships.role, [
+          "owner",
+          "admin",
+          "team_admin",
+          // Spellings that may still be stored until the role migration has run.
+          "full_admin",
+          "delegated_admin",
+        ]),
       ),
     );
 
   for (const admin of admins) {
-    if (admin.role === "delegated_admin") {
+    if (parseOrgRole(admin.role) === "team_admin") {
       if (!requesterTeam || admin.team !== requesterTeam) continue;
     }
     await createNotification({
@@ -381,7 +386,7 @@ async function listRequests(
 
   if (!isAdminRole(actor.role)) {
     conditions.push(eq(accessRequests.requesterUserId, actor.userId));
-  } else if (actor.role === "delegated_admin") {
+  } else if (parseOrgRole(actor.role) === "team_admin") {
     const teamResult = resolveTeamFilter(actor);
     if (teamResult.isErr()) return err(teamResult.error);
     const team = teamResult.value!;
@@ -417,7 +422,7 @@ async function assertCanDecide(
   if (!isAdminRole(actor.role)) {
     return err(new ForbiddenError("admin role required"));
   }
-  if (actor.role === "full_admin") return ok(undefined);
+  if (parseOrgRole(actor.role) !== "team_admin") return ok(undefined);
 
   const teamResult = resolveTeamFilter(actor);
   if (teamResult.isErr()) return err(teamResult.error);

@@ -10,9 +10,12 @@
 # Published to GHCR by .github/workflows/publish-images.yml:
 #   ghcr.io/kvpendergast/jackline-{api,gateway,web,docs,migrate}
 
-FROM node:22-bookworm-slim AS base
+FROM node:26-bookworm-slim AS base
 WORKDIR /app
-RUN corepack enable \
+# Official Node 26 images no longer ship Corepack. Install it from npm,
+# then pin pnpm to the version in package.json "packageManager".
+RUN npm install -g corepack@latest \
+  && corepack enable \
   && corepack prepare pnpm@10.33.3 --activate \
   && apt-get update \
   && apt-get install -y --no-install-recommends curl ca-certificates \
@@ -51,7 +54,7 @@ CMD ["pnpm", "db:migrate"]
 FROM deps AS web-build
 RUN pnpm --filter @jackline/web build
 
-FROM nginx:1.27-alpine AS web
+FROM nginx:1.31-alpine AS web
 COPY deploy/nginx/web.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-build /app/apps/web/dist /usr/share/nginx/html
 EXPOSE 80
@@ -62,7 +65,7 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
 FROM deps AS docs-build
 RUN pnpm --filter @jackline/docs build
 
-FROM nginx:1.27-alpine AS docs
+FROM nginx:1.31-alpine AS docs
 COPY deploy/nginx/docs.conf /etc/nginx/conf.d/default.conf
 COPY --from=docs-build /app/apps/docs/dist /usr/share/nginx/html
 EXPOSE 80

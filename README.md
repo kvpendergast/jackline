@@ -21,12 +21,12 @@ Clients (Cursor, Claude Code, internal agents) connect to Jackline as an MCP ser
 | Signup lock after first org | Done — public Better Auth email signup closed; org create still allowed in `multi` |
 | Request context + structured logging | Done |
 | Admin UI (`@jackline/web`) | Steel Lattice; Dashboard, Settings, Chat drawer, Servers quick-add catalog, connections, access requests, audit |
-| In-product Chat | TanStack AI on the API; tools via existing `/mcp` gateway; Settings → Chat (full_admin) |
+| In-product Chat | TanStack AI on the API; tools via existing `/mcp` gateway; Settings → Chat (owner or admin) |
 | Connector presets | Linear, Notion, Atlassian, Google Workspace, Google Cloud (full remote MCP list), Google APIs, GitHub, Sentry, Robinhood Trading/Banking, Instacart |
 | MCP gateway (`@jackline/gateway`) | Streamable HTTP `/mcp`, policy filter, proxy, audit; upstream Zod schemas |
 | Tool sync | `POST /servers/:id/sync-tools` stores description + inputSchema |
 | Upstream auth | `api_key` + `oauth` (access token, client credentials, refresh); mTLS deferred |
-| Identity | OIDC SSO (Better Auth genericOAuth), SCIM Users, invites, team-scoped `delegated_admin` |
+| Identity | OIDC SSO (Better Auth genericOAuth), SCIM Users, invites, team-scoped `team_admin` |
 | Custom API / OpenAPI | `kind: api` HTTP proxy + OpenAPI JSON import via `docsUrl` |
 | Audit trail | Gateway writes allow/deny/upstream_error with optional request/response JSON; A2A peer calls tagged `a2a.peer` |
 | A2A agents | MVP — publish agent, knock/trust `jka_`, hosted tool execution, audit; see [docs](apps/docs/pages/a2a-agents.mdx) |
@@ -35,8 +35,8 @@ Clients (Cursor, Claude Code, internal agents) connect to Jackline as an MCP ser
 | Docs site | Zudoku (`apps/docs`) — API reference auto-generated from OpenAPI |
 | Member access | Self-serve clients/connections, mint `jkl_…`, tool toggles, server/tool `requiresApproval`, access requests + in-app notifications |
 | Integration tests (`@jackline/integration-tests`) | Done — CI job boots API + gateway + Postgres; covers health, auth, MCP list/call, policy deny, quarantine, OAuth, audit |
-| Observability (`@jackline/observability`) | Partial — optional OTLP traces; logs always on stdout JSON |
-| Rate limits (`@jackline/quotas`) | Done — memory or Redis; env overrides via `JACKLINE_RL_*` |
+| Observability (`@jackline/observability`) | Done — optional OTLP traces (HTTP, auth, policy, tool-call, upstream MCP/HTTP and Postgres spans); logs always on stdout JSON |
+| Rate limits (`@jackline/quotas`) | Done — memory or Redis; gateway MCP deny audit on exceed; env overrides via `JACKLINE_RL_*` |
 
 Next: Prometheus metrics.
 
@@ -52,12 +52,12 @@ Next: Prometheus metrics.
 - **API:** Hono + `@hono/zod-openapi`
 - **DB:** Drizzle + Postgres
 - **Auth:** Better Auth (identity only; Jackline owns tenants/memberships)
-- **Errors:** neverthrow in services; HTTP envelope at the API edge
+- **Errors:** neverthrow `Result` in services (DB calls included); handlers unwrap to the HTTP envelope and errors map to status codes once at the edge. Coding rules: [AGENTS.md](AGENTS.md)
 - **License:** MIT
 
 ## Prerequisites
 
-- Node 22+
+- Node 26+
 - pnpm 10.16+ (supply-chain settings in `pnpm-workspace.yaml`: release age, trust policy, exotic subdeps)
 - Postgres 16+
 
@@ -106,7 +106,7 @@ Register redirect URI in Google Cloud Console:
 {BETTER_AUTH_URL}/api/auth/callback/google
 ```
 
-Per-tenant SSO (Settings → SSO) can set **Require SSO**, **Allowed email domains**, and **Auto-create users** to enforce tenant OIDC over platform Google.
+Per-tenant SSO (Settings → SSO) can set **Require SSO**, **Allowed email domains**, and **Auto-create users** to enforce tenant OIDC over platform Google. A tenant's SSO provider can create new users and sign in users it created, but it never links onto an existing Jackline account (one that signed up with a password, Google, or another tenant's SSO), whatever `email_verified` it asserts.
 
 Also: `deploy/docker-compose.yml` is the **generic Docker happy path** (Postgres + migrate + api + gateway + web + docs).
 
@@ -249,7 +249,7 @@ Expect `200` with:
     "memberships": [
       {
         "id": "...",
-        "role": "full_admin",
+        "role": "owner",
         "tenant": { "id": "...", "name": "...", "slug": "..." }
       }
     ]
@@ -261,7 +261,7 @@ Without cookies, `/me` returns `401` `UNAUTHORIZED`.
 
 ### Servers (tenant-scoped)
 
-Use a membership `tenant.id` from `/me` as `X-Jackline-Tenant-Id`. Mutations require `full_admin`.
+Use a membership `tenant.id` from `/me` as `X-Jackline-Tenant-Id`. Mutations require an owner or admin role.
 
 ```bash
 TENANT_ID='…' # from /me → data.memberships[0].tenant.id
@@ -298,7 +298,7 @@ New servers start as `status: pending`, `health: unknown`. `health` is gateway-o
 
 ### Tools (tenant-scoped)
 
-Tools belong to a server. Mutations require `full_admin`. Names are unique per `(tenant, server)`.
+Tools belong to a server. Mutations require an owner or admin role. Names are unique per `(tenant, server)`.
 
 ```bash
 # Create (default status: needs_review)
@@ -342,7 +342,7 @@ curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/roles
 
 ### Users (tenant-scoped)
 
-List members of the active tenant. Create **service** users (non-interactive subjects for Connections) as `full_admin`. Humans still come from `/signup`. Service users get a `member` membership; optional email, otherwise a synthetic unique address is assigned.
+List members of the active tenant. Create **service** users (non-interactive subjects for Connections) as an owner or admin. Humans still come from `/signup`. Service users get a `member` membership; optional email, otherwise a synthetic unique address is assigned.
 
 ```bash
 curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/users \
@@ -362,7 +362,7 @@ Jackline front-door registrations: `interactive` (human harnesses) or `service` 
 curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/clients \
   -H 'content-type: application/json' \
   -H "X-Jackline-Tenant-Id: $TENANT_ID" \
-  -d '{"name":"cursor","kind":"interactive"}' | jq .
+  -d '{"name":"cursor","kind":"interactive","apiRole":"member"}' | jq .
 
 # GET /api/v1/clients?kind=interactive
 # GET|PATCH|DELETE /api/v1/clients/:id
@@ -377,7 +377,7 @@ curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/clien
 curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/clients \
   -H 'content-type: application/json' \
   -H "X-Jackline-Tenant-Id: $TENANT_ID" \
-  -d '{"name":"ci-bot","kind":"service"}' | jq .
+  -d '{"name":"ci-bot","kind":"service","apiRole":"member"}' | jq .
 
 CLIENT_ID='…'
 curl -sS -b /tmp/jackline-cookies.txt -X POST \
@@ -473,7 +473,7 @@ curl -sS -b /tmp/jackline-cookies.txt -X POST http://127.0.0.1:8080/api/v1/secre
     "serverId": "'"$SERVER_ID"'"
   }' | jq .
 
-# GET  /api/v1/secrets/:id/value   (decrypt; full_admin)
+# GET  /api/v1/secrets/:id/value   (decrypt; owner or admin)
 # GET|PATCH|DELETE /api/v1/secrets/:id
 ```
 
@@ -495,7 +495,7 @@ curl -sS -b /tmp/jackline-cookies.txt "http://127.0.0.1:8080/api/v1/audit-events
 - Error: `{ "success": false, "error": { "code", "message", "details?" } }`
 - List endpoints return cursor pages: `{ items, nextCursor }` (`limit` + optional `cursor` query)
 - `/me` returns **all** memberships for the session user (client chooses active tenant later)
-- Signup creates Better Auth user + Jackline tenant + `full_admin` membership
+- Signup creates Better Auth user + Jackline tenant + `owner` membership
 - Tenant-scoped routes run `tenantContextMiddleware` (`X-Jackline-Tenant-Id` + membership)
 - Admin-only routes also declare `middleware: [requireFullAdmin]` on the route (Express-style)
 
@@ -508,13 +508,13 @@ The API logs structured JSON to stdout (pretty-printed in development). Set `LOG
 | Header / field | Role |
 | --- | --- |
 | `X-Request-Id` | Honored if sent; otherwise generated. Echoed on every response. |
-| `traceparent` | Optional W3C header; `traceId` is extracted into logs for later gateway joining. |
+| `traceparent` | Optional W3C header. Continued by the server span when tracing is on; its trace id is always copied into logs (`traceId` / `trace_id`). |
 
 Stable log fields operators can ship to Loki/ELK/CloudWatch and alert on: `service` (`jackline-api` / `jackline-gateway`), `requestId`, `traceId`, `trace_id`, `span_id`, `tenantId`, `userId`, `authMethod`, `route`, `method`, `status`, `durationMs`, `errorCode`.
 
 Error logs include a Honeycomb-style `err` object (`type`, `message`, `stack`) and a top-level `stack_trace` field for Google Cloud Logging / Error Reporting. In Logs Explorer: `jsonPayload.stack_trace:*` or `jsonPayload.err.stack:*`. Errors also carry `serviceContext.service` so Error Reporting groups them per service. On the GCP VM recipe the OpenTelemetry Collector (`deploy/logging/otel-collector-config.yaml`) maps Pino's numeric `level` to Cloud Logging severity, copies `msg` to `message` for the Logs Explorer summary line, and tags entries with the `gce_instance` resource so Error Reporting picks them up.
 
-Request-complete lines are emitted for every call. Secrets, cookies, and `Authorization` values are never logged.
+Request-complete lines are emitted for every call. Secrets, cookies, and `Authorization` values are never logged. As a backstop, pino redacts credential-shaped keys (`authorization`, `cookie`, `token`, `access_token`, `refresh_token`, `password`, `client_secret`, `apiKey`, …; see `LOG_REDACT_PATHS` in `packages/observability/src/logger.ts`). On the GCP VM recipe every container's logs land in Cloud Logging under log name `jackline`, with `labels.compose_service` identifying the container. See [`deploy/pulumi/README.md`](deploy/pulumi/README.md#logs-cloud-logging) for queries.
 
 **Alerting (self-hosted)**
 
@@ -524,14 +524,43 @@ No built-in pager. Typical setup:
 2. Probe `GET /health` for liveness
 3. Example Loki/LogQL-style filter: `{app="jackline-api"} \| json \| status >= 500`
 
-Prometheus metrics and OTEL trace export are optional follow-ons. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export traces over OTLP; stdout JSON logs remain the default and include OTEL-friendly fields (`trace_id`, `span_id`, `requestId`, `traceId`, etc.) for correlation with or without export.
+On the **GCP VM** recipe, [`deploy/compose.otel.yml`](deploy/compose.otel.yml) runs OpenTelemetry Collector Contrib to ship Docker stdout into Cloud Logging and OTLP traces into Cloud Trace. See [`deploy/pulumi/README.md`](deploy/pulumi/README.md#logs-cloud-logging). Self-hosters can omit that overlay or point the collector at Loki/OTLP/etc.
 
-On the **GCP VM** recipe, [`deploy/compose.otel.yml`](deploy/compose.otel.yml) runs OpenTelemetry Collector Contrib to ship Docker stdout into Cloud Logging (and receive OTLP traces). See [`deploy/pulumi/README.md`](deploy/pulumi/README.md#logs-cloud-logging). Self-hosters can omit that overlay or point the collector at Loki/OTLP/etc.
+### Tracing (OpenTelemetry)
+
+Tracing is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. With it unset the SDK never starts and every span helper is a plain function call, so there is no runtime cost.
+
+When it is set, the API and gateway export OTLP/HTTP (JSON) traces. W3C `traceparent` is honored on incoming requests, carried through the gateway, and sent to upstream MCP servers and HTTP APIs, so one MCP `tools/call` is a single trace:
+
+```
+POST /mcp                               (SERVER)  jackline.tenant.id, jackline.connection.id, jackline.client.id, jackline.request_id, http.response.status_code
+├─ jackline.auth.resolve_connection
+├─ jackline.policy.list_allowed_tools             jackline.policy.allowed_tool_count
+│  └─ jackline.upstream.mcp.connect     (CLIENT)  schema fetch for upstream tools
+└─ jackline.tool.call                             jackline.tool.name, jackline.tool.id, jackline.server.id, jackline.tool.outcome = success | deny | error, jackline.error_code
+   ├─ jackline.upstream.mcp.call        (CLIENT)  jackline.upstream.tool_name, server.address, jackline.upstream.force_refresh, jackline.upstream.auth_rejected
+   │  └─ jackline.upstream.mcp.connect  (CLIENT)
+   ├─ jackline.upstream.http.call       (CLIENT)  custom HTTP API tools: http.request.method, server.address, http.response.status_code
+   └─ pg.query:…                        (CLIENT)  Postgres auto-instrumentation (parameterised SQL text, never bound values)
+```
+
+Failures set span status `ERROR`. Thrown exceptions are recorded as span events. For errors returned as values, only the stable error code is recorded, because upstream messages can echo tool data; the full message stays in the logs, which share the trace's `trace_id` / `span_id`. A `gateway.mcp` rate-limit hit tags the server span `jackline.tool.outcome=deny`, `jackline.error_code=RATE_LIMITED` and writes a `deny` audit event (`toolName=gateway.mcp`, `reason=RATE_LIMITED`) before the 429.
+
+Span data never includes tool arguments or results, URLs or query strings (they carry tool arguments), tokens, cookies, or emails. Only Postgres is auto-instrumented. Outbound `fetch` is traced by hand for the same reason. `GET /health` is not traced.
 
 | Variable | Role |
 | --- | --- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | When set, export traces to this OTLP HTTP URL (e.g. `http://127.0.0.1:4318/v1/traces`). When unset, no telemetry is exported. |
-| `OTEL_TRACES_SAMPLER_ARG` | Trace sampling ratio `0`–`1` when export is enabled (default `1`). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP collector URL. Either a base URL (`http://otel-collector:4318`, which gets `/v1/traces` appended per the OTel spec) or the full traces URL (`http://otel-collector:4318/v1/traces`). Unset means no export. |
+| `OTEL_TRACES_SAMPLER_ARG` | Root sampling ratio `0`–`1` (default `1`). Parent-based: a sampled incoming `traceparent` is always kept. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Optional, read by the exporter. Auth headers for hosted backends, e.g. `x-honeycomb-team=…`. |
+| `OTEL_RESOURCE_ATTRIBUTES` | Optional extra resource attributes, e.g. `deployment.environment=prod`. `service.name` is `jackline-api` / `jackline-gateway`. |
+| `OTEL_BSP_SCHEDULE_DELAY` | Optional batch export delay in ms (default `5000`). |
+
+Only traces are exported. The SDK's metric and log exporters are disabled, and logs stay on stdout.
+
+**GCP VM recipe:** already on. Pulumi and `ci-render-env-prod.sh` set `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318/v1/traces`, and the collector in `deploy/compose.otel.yml` forwards to Cloud Trace with the `jackline-vm` service account (needs `roles/cloudtrace.agent`). The collector also lifts `trace_id` / `span_id` from the JSON logs so Logs Explorer links each line to its trace.
+
+**Self-hosted:** point `OTEL_EXPORTER_OTLP_ENDPOINT` at any OTLP/HTTP receiver (OpenTelemetry Collector, Jaeger ≥ 1.35 on `:4318`, Grafana Tempo/Alloy, Honeycomb, …). Quick local check: `docker run -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one`, then set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` and open http://127.0.0.1:16686.
 
 Prometheus metrics are a follow-on; field names stay OTEL-friendly so export is additive.
 

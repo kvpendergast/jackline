@@ -14,21 +14,28 @@ const configResult = loadConfig();
 if (configResult.isErr()) throw configResult.error;
 const config = configResult.value;
 
-const { serve } = await import("@hono/node-server");
-const { initAuth, setVerificationEmailSender } = await import("@jackline/auth");
+// Start OpenTelemetry before anything imports `pg` (via @jackline/db) so the
+// Postgres instrumentation can patch it.
 const { initObservability, shutdownObservability } = await import(
   "@jackline/observability"
 );
-const { platformEmailServices } = await import(
-  "./features/platformEmail/service.js"
-);
 const { logger, otelConfig } = await import("./lib/observability.js");
-const { initQuotas, shutdownQuotas } = await import("./lib/quotas.js");
 
 const initOtelResult = await initObservability(otelConfig);
 if (initOtelResult.isErr()) {
   throw initOtelResult.error;
 }
+
+const { serve } = await import("@hono/node-server");
+const {
+  initAuth,
+  setVerificationEmailSender,
+  setEmailVerificationBypassPolicy,
+} = await import("@jackline/auth");
+const { platformEmailServices } = await import(
+  "./features/platformEmail/service.js"
+);
+const { initQuotas, shutdownQuotas } = await import("./lib/quotas.js");
 
 await initQuotas(config.REDIS_URL);
 
@@ -51,6 +58,15 @@ setVerificationEmailSender(async ({ to, url }) => {
     }
     throw result.error;
   }
+});
+
+// Without an email provider, verification links can't be delivered: let
+// password sign-in verify the account (single-tenant only) instead of leaving
+// the first admin stuck on /verify-email. Re-checked on every sign-in, so it
+// switches off as soon as Resend/SMTP is configured.
+setEmailVerificationBypassPolicy(async () => {
+  const status = await platformEmailServices.getStatus(logger);
+  return status.isOk() && status.value.verificationSkipped;
 });
 
 await initAuth();

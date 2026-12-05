@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import { successEnvelopeSchema } from "../../lib/http/envelope.js";
 
 const HealthDataSchema = z
@@ -12,9 +13,10 @@ const HealthResponseSchema = successEnvelopeSchema(
   "HealthResponse",
 );
 
-const get = createRoute({
+const get = defineRoute({
   method: "get",
   path: "/health",
+  public: "Liveness probe; no data",
   tags: ["System"],
   summary: "Liveness probe",
   responses: {

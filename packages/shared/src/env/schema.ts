@@ -78,6 +78,41 @@ export const EnvSchema = z.object({
   SMTP_PASS: z.string().min(1).optional(),
   EMAIL_FROM: z.string().min(1).optional(),
   /**
+   * TEMPORARY diagnostic (remove once the Google upstream 401 is explained):
+   * when "true", the gateway asks Google's tokeninfo endpoint about a Google
+   * upstream token that was rejected and logs its client id, scopes and expiry
+   * (never the token or the email). Off by default.
+   */
+  JACKLINE_DEBUG_UPSTREAM_TOKENINFO: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  /**
+   * Store raw MCP tool-call arguments and upstream results on audit rows.
+   * Off by default: rows keep metadata only (tool, outcome, error code,
+   * latency, payload sizes). Turn on only for debugging; payloads can hold
+   * user data (email bodies, documents) and are visible to tenant admins.
+   */
+  JACKLINE_AUDIT_CAPTURE_PAYLOADS: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  /**
+   * Comma-separated emails of platform operators, who may change
+   * deployment-wide settings (outbound email). Only used when
+   * JACKLINE_TENANCY=multi; in single-tenant installs the organization's
+   * owners are the operators. Empty = nobody (settings via env/DB only).
+   */
+  JACKLINE_PLATFORM_ADMINS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? "")
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter((e) => e.length > 0),
+    ),
+  /**
    * Optional Redis URL for shared rate-limit counters across API/gateway replicas.
    * When unset, quotas use in-process memory (single-node).
    */

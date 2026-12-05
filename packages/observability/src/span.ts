@@ -31,3 +31,18 @@ export function recordSpanException(error: Error): void {
     message: error.message,
   });
 }
+
+/**
+ * Mark the active span failed for an error returned as a value (neverthrow)
+ * rather than thrown. Only the stable error code is recorded: upstream error
+ * messages can echo tool arguments or response bodies, so they stay in logs
+ * (correlated by trace_id) and out of span data.
+ */
+export function markSpanError(error: { name?: string; code: string }): void {
+  const span = trace.getActiveSpan();
+  if (!span) return;
+
+  span.setAttribute("jackline.error_code", error.code);
+  span.recordException({ name: error.name ?? "JacklineError", message: error.code });
+  span.setStatus({ code: SpanStatusCode.ERROR, message: error.code });
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ADMIN_CONSOLE_PERMISSION } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import type { PublicAccessRequest, PublicServer, PublicTool } from "@jackline/shared";
 import { useAuth } from "@/components/auth-provider";
@@ -8,10 +9,8 @@ import { ApiError } from "@/lib/api";
 import { jacklineApi } from "@/lib/jackline-api";
 
 export function AccessRequestsPage() {
-  const { tenantId, membership, user } = useAuth();
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const { tenantId, user, can } = useAuth();
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
   const [items, setItems] = useState<PublicAccessRequest[]>([]);
   const [servers, setServers] = useState<PublicServer[]>([]);
   const [tools, setTools] = useState<PublicTool[]>([]);
@@ -26,14 +25,14 @@ export function AccessRequestsPage() {
     if (!tenantId) return;
     setError(null);
     try {
-      const [req, serverPage, toolPage] = await Promise.all([
+      const [req, allServers, allTools] = await Promise.all([
         jacklineApi.listAccessRequests(tenantId),
-        jacklineApi.listServers(tenantId),
-        jacklineApi.listTools(tenantId),
+        jacklineApi.listAllServers(tenantId),
+        jacklineApi.listAllTools(tenantId),
       ]);
       setItems(req.items);
-      setServers(serverPage.items);
-      setTools(toolPage.items);
+      setServers(allServers);
+      setTools(allTools);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Failed to load requests");
     }

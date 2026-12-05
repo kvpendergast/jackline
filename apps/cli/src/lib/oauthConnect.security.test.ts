@@ -19,6 +19,10 @@ describe("escapeHtml (OAuth callback XSS)", () => {
     assert.match(escaped, /&lt;\/script&gt;/);
   });
 
+  it("escapes ampersand first so entity introductions are not re-escaped", () => {
+    assert.equal(escapeHtml(`&<>"'`), "&amp;&lt;&gt;&quot;&#39;");
+  });
+
   it("leaves plain text unchanged", () => {
     assert.equal(escapeHtml("access_denied"), "access_denied");
   });

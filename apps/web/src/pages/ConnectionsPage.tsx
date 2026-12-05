@@ -1,3 +1,5 @@
+import { LastUsed } from "@/components/jackline/LastUsed";
+import { ADMIN_CONSOLE_PERMISSION } from "@/lib/permissions";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Search } from "lucide-react";
@@ -29,7 +31,7 @@ import type {
   PublicAuditEvent,
   PublicClient,
   PublicConnection,
-  PublicUser,
+  DirectoryUser,
 } from "@jackline/shared";
 
 export function ConnectionsPage() {
@@ -37,7 +39,7 @@ export function ConnectionsPage() {
   const navigate = useNavigate();
   const [connections, setConnections] = useState<PublicConnection[]>([]);
   const [clients, setClients] = useState<PublicClient[]>([]);
-  const [users, setUsers] = useState<PublicUser[]>([]);
+  const [users, setUsers] = useState<DirectoryUser[]>([]);
   const [denies, setDenies] = useState<PublicAuditEvent[]>([]);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export function ConnectionsPage() {
       return (
         row.id.toLowerCase().includes(q) ||
         client?.name.toLowerCase().includes(q) ||
-        subject?.email.toLowerCase().includes(q) ||
+        subject?.email?.toLowerCase().includes(q) ||
         subject?.name.toLowerCase().includes(q)
       );
     });
@@ -222,7 +224,10 @@ export function ConnectionsPage() {
                           ) : null}
                         </div>
                         <div className="font-mono">
-                          {subject?.email ?? row.userId.slice(0, 8)}
+                          {(subject?.email ?? subject?.name) ?? row.userId.slice(0, 8)}
+                        </div>
+                        <div>
+                          Last used <LastUsed at={row.lastUsedAt} />
                         </div>
                         <div>
                           Updated {new Date(row.updatedAt).toLocaleString()}
@@ -256,6 +261,9 @@ export function ConnectionsPage() {
                     Status
                   </TableHead>
                   <TableHead className="font-mono text-[10px] uppercase tracking-wider">
+                    Last used
+                  </TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase tracking-wider">
                     Updated
                   </TableHead>
                 </TableRow>
@@ -263,7 +271,7 @@ export function ConnectionsPage() {
               <TableBody>
                 {!loading && filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground">
+                    <TableCell colSpan={6} className="text-muted-foreground">
                       No connections yet. Create a client, ensure the subject is a tenant member, then POST /connections.
                     </TableCell>
                   </TableRow>
@@ -290,13 +298,16 @@ export function ConnectionsPage() {
                       <TableCell>
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-[13px]">
-                            {subject?.email ?? row.userId.slice(0, 8)}
+                            {(subject?.email ?? subject?.name) ?? row.userId.slice(0, 8)}
                           </span>
                           {subject ? <KindBadge kind={subject.kind} /> : null}
                         </div>
                       </TableCell>
                       <TableCell>
                         <StatusBadge status={row.status} />
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        <LastUsed at={row.lastUsedAt} />
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {new Date(row.updatedAt).toLocaleString()}
@@ -320,14 +331,12 @@ function CreateConnectionForm({
   onError,
 }: {
   clients: PublicClient[];
-  users: PublicUser[];
+  users: DirectoryUser[];
   onCreated: (connectionId: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
-  const { tenantId, user, membership } = useAuth();
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const { tenantId, user, can } = useAuth();
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
   const [clientId, setClientId] = useState(clients[0]?.id ?? "");
   const [userId, setUserId] = useState(
     isAdmin ? (users[0]?.id ?? "") : (user?.id ?? ""),
@@ -345,6 +354,7 @@ function CreateConnectionForm({
         const createdClient = await jacklineApi.createClient(tenantId, {
           name: newClientName.trim(),
           kind: "interactive",
+          apiRole: "member",
           ownerUserId: isAdmin ? null : user.id,
         });
         resolvedClientId = createdClient.id;
@@ -397,7 +407,7 @@ function CreateConnectionForm({
           >
             {users.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.email} ({u.kind})
+                {u.email ?? u.name} ({u.kind})
               </option>
             ))}
           </FieldSelect>

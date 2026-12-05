@@ -13,6 +13,8 @@ export {
   isOtelExportEnabled,
   getTracer,
   withHttpServerSpan,
+  withSpan,
+  type WithSpanInput,
 } from "./init.js";
 export {
   parseTraceIdFromTraceparent,
@@ -23,9 +25,16 @@ export {
 export {
   injectOutboundHeaders,
   headersToCarrier,
+  tracedFetch,
   type OutboundTraceHeaders,
 } from "./propagation.js";
-export { setHttpSpanStatus, recordSpanException, setSpanAttributes } from "./span.js";
+export {
+  setHttpSpanStatus,
+  recordSpanException,
+  setSpanAttributes,
+  markSpanError,
+} from "./span.js";
+export { SpanKind } from "@opentelemetry/api";
 export {
   createHttpObservabilityMiddleware,
   type HttpRequestContext,

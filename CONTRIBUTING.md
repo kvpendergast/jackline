@@ -4,7 +4,7 @@ Thanks for helping improve Jackline. This repo is a pnpm monorepo (API, gateway,
 
 ## Quick start
 
-1. Prerequisites: **Node 22+**, **pnpm 10.16+**, **Postgres 16+**
+1. Prerequisites: **Node 26+**, **pnpm 10.16+**, **Postgres 16+**
 2. Copy env and set secrets (see [README](README.md#setup)):
 
    ```bash
@@ -41,9 +41,13 @@ CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, web build, integrati
 - Prefer small PRs with a clear summary and test plan.
 - Add or extend tests when fixing bugs or changing gateway/API behavior.
 - Do not commit `.env`, secrets, or production credentials.
-- Match existing TypeScript style; avoid drive-by refactors unrelated to the change.
+- Follow the coding rules in [AGENTS.md](AGENTS.md) (slices, neverthrow, zod, authz, secrets, logging, tests).
+- Avoid drive-by refactors unrelated to the change.
+- No personal email addresses in code, tests, or docs; use `example.com`.
 
 ## Architecture pointers
+
+See [AGENTS.md](AGENTS.md) for the full architecture map and coding rules.
 
 - **Control plane:** `apps/api` (Hono + OpenAPI)
 - **MCP gateway:** `apps/gateway` (policy, proxy, audit)

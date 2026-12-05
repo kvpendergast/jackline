@@ -24,13 +24,13 @@ import {
 } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import { jacklineApi } from "@/lib/jackline-api";
-import type { PublicSecret, PublicServer, PublicUser } from "@jackline/shared";
+import type { PublicSecret, PublicServer, DirectoryUser } from "@jackline/shared";
 
 export function SecretsPage() {
   const { tenantId } = useAuth();
   const [items, setItems] = useState<PublicSecret[]>([]);
   const [servers, setServers] = useState<PublicServer[]>([]);
-  const [users, setUsers] = useState<PublicUser[]>([]);
+  const [users, setUsers] = useState<DirectoryUser[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -42,13 +42,13 @@ export function SecretsPage() {
 
   async function load() {
     if (!tenantId) return;
-    const [secretPage, serverPage, userPage] = await Promise.all([
+    const [secretPage, allServers, userPage] = await Promise.all([
       jacklineApi.listSecrets(tenantId),
-      jacklineApi.listServers(tenantId),
+      jacklineApi.listAllServers(tenantId),
       jacklineApi.listUsers(tenantId),
     ]);
     setItems(secretPage.items);
-    setServers(serverPage.items);
+    setServers(allServers);
     setUsers(userPage.items);
   }
 
@@ -192,7 +192,7 @@ function CreateSecretForm({
   onError,
 }: {
   servers: PublicServer[];
-  users: PublicUser[];
+  users: DirectoryUser[];
   onCreated: () => Promise<void>;
   onError: (message: string) => void;
 }) {

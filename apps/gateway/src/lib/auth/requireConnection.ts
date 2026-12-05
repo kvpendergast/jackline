@@ -6,6 +6,12 @@ import {
   mcpOauthProtectedResourceMetadataUrl,
   publicMcpUrl,
 } from "@jackline/shared";
+import {
+  markSpanError,
+  setSpanAttributes,
+  withSpan,
+} from "@jackline/observability";
+import { otelConfig } from "../observability.js";
 import { resolveConnectionFromAuthorization } from "./resolveConnection.js";
 import type { GatewayEnv } from "./types.js";
 
@@ -38,10 +44,22 @@ export const requireConnection: MiddlewareHandler<GatewayEnv> = async (
   const requestId = base.requestId;
   const log = base.log;
 
-  const result = await resolveConnectionFromAuthorization(
-    c.req.header("Authorization"),
-    log,
-  );
+  const result = await withSpan(otelConfig, {
+    name: "jackline.auth.resolve_connection",
+    tracerName: "jackline-gateway",
+    fn: async () => {
+      const resolved = await resolveConnectionFromAuthorization(
+        c.req.header("Authorization"),
+        log,
+      );
+      if (resolved.isErr()) {
+        // 4xx is a normal auth outcome; only server-side failures are errors.
+        if (errorStatus(resolved.error) >= 500) markSpanError(resolved.error);
+        else setSpanAttributes({ "jackline.error_code": resolved.error.code });
+      }
+      return resolved;
+    },
+  });
 
   if (result.isErr()) {
     const error = result.error;
@@ -65,6 +83,12 @@ export const requireConnection: MiddlewareHandler<GatewayEnv> = async (
   }
 
   const { connection, tenantId, secretId } = result.value;
+  // Tag the HTTP server span so traces can be filtered per tenant/connection.
+  setSpanAttributes({
+    "jackline.tenant.id": tenantId,
+    "jackline.connection.id": connection.id,
+    "jackline.client.id": connection.clientId,
+  });
   const rawAuditReason = c.req.header(JACKLINE_AUDIT_REASON_HEADER)?.trim();
   const auditReason =
     rawAuditReason && rawAuditReason.length > 0

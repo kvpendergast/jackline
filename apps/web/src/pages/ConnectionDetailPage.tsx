@@ -1,3 +1,5 @@
+import { LastUsed } from "@/components/jackline/LastUsed";
+import { ADMIN_CONSOLE_PERMISSION } from "@/lib/permissions";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, KeyRound, ShieldBan, ShieldCheck } from "lucide-react";
@@ -25,7 +27,7 @@ import type {
   PublicGatewayCredential,
   PublicRole,
   PublicTool,
-  PublicUser,
+  DirectoryUser,
   UpstreamCredentialStatus,
 } from "@jackline/shared";
 
@@ -33,13 +35,12 @@ const OAUTH_REGISTRATION_TYPES = new Set(["cimd", "dcr"]);
 
 export function ConnectionDetailPage() {
   const { id = "" } = useParams();
-  const { tenantId, user, membership } = useAuth();
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const { tenantId, user, can } = useAuth();
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
+  const canUpdateStatus = can("connections:update_status");
   const [detail, setDetail] = useState<PublicConnectionDetail | null>(null);
   const [client, setClient] = useState<PublicClient | null>(null);
-  const [subject, setSubject] = useState<PublicUser | null>(null);
+  const [subject, setSubject] = useState<DirectoryUser | null>(null);
   const [roles, setRoles] = useState<PublicRole[]>([]);
   const [allRoles, setAllRoles] = useState<PublicRole[]>([]);
   const [tools, setTools] = useState<PublicTool[]>([]);
@@ -72,18 +73,18 @@ export function ConnectionDetailPage() {
       clientPage,
       userPage,
       rolePage,
-      toolPage,
+      allTools,
       creds,
       effective,
       upstream,
       denyPage,
-      serverPage,
+      allServers,
     ] = await Promise.all([
       jacklineApi.getConnection(tenantId, id),
       jacklineApi.listClients(tenantId),
-      jacklineApi.listUsers(tenantId).catch(() => ({ items: [] as PublicUser[] })),
+      jacklineApi.listUsers(tenantId).catch(() => ({ items: [] as DirectoryUser[] })),
       jacklineApi.listRoles(tenantId).catch(() => ({ items: [] as PublicRole[] })),
-      jacklineApi.listTools(tenantId),
+      jacklineApi.listAllTools(tenantId),
       jacklineApi.listCredentials(tenantId, id),
       jacklineApi.listEffectiveTools(tenantId, id),
       jacklineApi.listUpstreamCredentials(tenantId, id),
@@ -92,23 +93,23 @@ export function ConnectionDetailPage() {
         outcome: "deny",
         limit: "10",
       }).catch(() => ({ items: [] as PublicAuditEvent[] })),
-      jacklineApi.listServers(tenantId),
+      jacklineApi.listAllServers(tenantId),
     ]);
     setDetail(conn);
     setClient(clientPage.items.find((c) => c.id === conn.clientId) ?? null);
     setSubject(userPage.items.find((u) => u.id === conn.userId) ?? null);
     setAllRoles(rolePage.items);
     setRoles(rolePage.items.filter((r) => conn.roleIds.includes(r.id)));
-    setTools(toolPage.items);
+    setTools(allTools);
     setCredentials(creds);
     setEffectiveTools(effective.items);
     setUpstreamCredentials(upstream.items);
     setDenies(denyPage.items);
-    setServers(serverPage.items.filter((s) => s.status === "active"));
+    setServers(allServers.filter((s) => s.status === "active"));
     const available = rolePage.items.find((r) => !conn.roleIds.includes(r.id));
     setAttachRoleId(available?.id ?? "");
     const overridden = new Set(conn.toolOverrides.map((o) => o.toolId));
-    const availableTool = toolPage.items.find((t) => !overridden.has(t.id));
+    const availableTool = allTools.find((t) => !overridden.has(t.id));
     setOverrideToolId(availableTool?.id ?? "");
   }
 
@@ -300,10 +301,10 @@ export function ConnectionDetailPage() {
               ? `${client.name} × ${subject.name}`
               : detail.id.slice(0, 8) + "…"
           }
-          description={`${client?.name ?? detail.clientId} × ${subject?.email ?? detail.userId} — gateway auth and effective policy for this pair.`}
+          description={`${client?.name ?? detail.clientId} × ${(subject?.email ?? subject?.name) ?? detail.userId} — gateway auth and effective policy for this pair.`}
           actions={
             <>
-              {detail.status !== "active" ? (
+              {canUpdateStatus && detail.status !== "active" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -312,7 +313,7 @@ export function ConnectionDetailPage() {
                   Enable
                 </Button>
               ) : null}
-              {detail.status !== "quarantined" ? (
+              {canUpdateStatus && detail.status !== "quarantined" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -321,7 +322,7 @@ export function ConnectionDetailPage() {
                   Quarantine
                 </Button>
               ) : null}
-              {detail.status !== "disabled" ? (
+              {canUpdateStatus && detail.status !== "disabled" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -330,7 +331,10 @@ export function ConnectionDetailPage() {
                   Disable
                 </Button>
               ) : null}
-              {!isOauthClient ? (
+              {!isOauthClient &&
+              can("connection_credentials:create", {
+                ownerUserId: detail.userId,
+              }) ? (
                 <Button disabled={busy || !!credential} onClick={() => void onMint()}>
                   <KeyRound className="size-4" />
                   Mint credential
@@ -339,6 +343,14 @@ export function ConnectionDetailPage() {
             </>
           }
         />
+        <p className="mt-2 text-xs text-muted-foreground">
+          Last used: <LastUsed at={detail.lastUsedAt} />
+          {detail.lastUsedAt && detail.lastAllowedAt !== detail.lastUsedAt ? (
+            <>
+              {" · "}last allowed call: <LastUsed at={detail.lastAllowedAt} />
+            </>
+          ) : null}
+        </p>
       </div>
 
       {error ? <p className="text-sm text-deny">{error}</p> : null}
@@ -394,7 +406,7 @@ export function ConnectionDetailPage() {
                 {subject ? <KindBadge kind={subject.kind} /> : null}
               </div>
               <div className="font-mono text-[13px]">
-                {subject?.email ?? detail.userId}
+                {(subject?.email ?? subject?.name) ?? detail.userId}
               </div>
               <MonoId>{detail.userId}</MonoId>
             </div>
@@ -427,15 +439,15 @@ export function ConnectionDetailPage() {
                 <pre className="overflow-x-auto border border-border bg-background p-3 font-mono text-[11px]">
                   {JSON.stringify(
                     {
-                      url: "http://127.0.0.1:8081/mcp",
+                      url: detail.mcpUrl,
                     },
                     null,
                     2,
                   )}
                 </pre>
                 <p className="text-xs text-muted-foreground">
-                  Point the host at your{" "}
-                  <code className="font-mono">JACKLINE_PUBLIC_MCP_URL</code>.
+                  Point the MCP host at this URL (this instance&apos;s{" "}
+                  <code className="font-mono">JACKLINE_PUBLIC_MCP_URL</code>).
                   Auth is negotiated via protected-resource metadata.
                 </p>
               </>
