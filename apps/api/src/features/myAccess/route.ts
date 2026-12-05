@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   MyAccessAccountSchema,
   MyAccessServerSchema,
@@ -55,9 +56,10 @@ const serverNotFound = notFoundError("Server not found");
 const credentialNotFound = notFoundError("Credential not found");
 const accountNotFound = notFoundError("Account not found");
 
-const listMyServers = createRoute({
+const listMyServers = defineRoute({
   method: "get",
   path: "/me/servers",
+  selfService: "Caller's own upstream credentials and accounts (filtered by user id)",
   tags: ["My Access"],
   summary: "List active servers and this user’s personal credential status",
   request: {
@@ -74,9 +76,10 @@ const listMyServers = createRoute({
   },
 });
 
-const upsertMyCredential = createRoute({
+const upsertMyCredential = defineRoute({
   method: "put",
   path: "/me/servers/{serverId}/credential",
+  selfService: "Caller's own upstream credentials and accounts (filtered by user id)",
   tags: ["My Access"],
   summary: "Create or replace this user’s personal credential for a server",
   request: {
@@ -100,9 +103,10 @@ const upsertMyCredential = createRoute({
   },
 });
 
-const deleteMyCredential = createRoute({
+const deleteMyCredential = defineRoute({
   method: "delete",
   path: "/me/servers/{serverId}/credential",
+  selfService: "Caller's own upstream credentials and accounts (filtered by user id)",
   tags: ["My Access"],
   summary: "Remove this user’s personal credential for a server",
   request: {
@@ -124,9 +128,10 @@ const deleteMyCredential = createRoute({
   },
 });
 
-const renameAccount = createRoute({
+const renameAccount = defineRoute({
   method: "patch",
   path: "/me/accounts/{accountId}",
+  selfService: "Caller's own upstream credentials and accounts (filtered by user id)",
   tags: ["My Access"],
   summary: "Rename one of this user’s upstream accounts",
   request: {
@@ -151,9 +156,10 @@ const renameAccount = createRoute({
   },
 });
 
-const makeDefaultAccount = createRoute({
+const makeDefaultAccount = defineRoute({
   method: "post",
   path: "/me/accounts/{accountId}/default",
+  selfService: "Caller's own upstream credentials and accounts (filtered by user id)",
   tags: ["My Access"],
   summary: "Mark one upstream account as this user’s default on its server",
   request: {
@@ -172,9 +178,10 @@ const makeDefaultAccount = createRoute({
   },
 });
 
-const deleteAccount = createRoute({
+const deleteAccount = defineRoute({
   method: "delete",
   path: "/me/accounts/{accountId}",
+  selfService: "Caller's own upstream credentials and accounts (filtered by user id)",
   tags: ["My Access"],
   summary: "Disconnect one upstream account",
   request: {

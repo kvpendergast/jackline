@@ -1,4 +1,5 @@
 import z from "zod";
+import { MembershipRoleInputSchema, MembershipRoleSchema } from "./membership.js";
 
 export const PublicSsoConfigSchema = z.strictObject({
   id: z.uuid(),
@@ -11,7 +12,7 @@ export const PublicSsoConfigSchema = z.strictObject({
   autoCreateUsers: z.boolean(),
   requireSso: z.boolean(),
   allowedDomains: z.array(z.string()),
-  autoJoinRole: z.enum(["full_admin", "delegated_admin", "member"]),
+  autoJoinRole: MembershipRoleSchema,
   scimEnabled: z.boolean(),
   /** True when a SCIM bearer token hash is stored. */
   hasScimToken: z.boolean(),
@@ -30,7 +31,7 @@ export const UpdateSsoConfigBodySchema = z
     autoCreateUsers: z.boolean().optional(),
     requireSso: z.boolean().optional(),
     allowedDomains: z.array(z.string()).optional(),
-    autoJoinRole: z.enum(["full_admin", "delegated_admin", "member"]).optional(),
+    autoJoinRole: MembershipRoleInputSchema.optional(),
     scimEnabled: z.boolean().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, {
@@ -41,7 +42,7 @@ export const PublicInviteSchema = z.strictObject({
   id: z.uuid(),
   tenantId: z.uuid(),
   email: z.email(),
-  role: z.enum(["full_admin", "delegated_admin", "member"]),
+  role: MembershipRoleSchema,
   team: z.string().nullable(),
   expiresAt: z.iso.datetime(),
   acceptedAt: z.iso.datetime().nullable(),
@@ -52,7 +53,7 @@ export const PublicInviteSchema = z.strictObject({
 
 export const CreateInviteBodySchema = z.strictObject({
   email: z.email(),
-  role: z.enum(["full_admin", "delegated_admin", "member"]),
+  role: MembershipRoleInputSchema,
   team: z.string().min(1).nullable().optional(),
 });
 

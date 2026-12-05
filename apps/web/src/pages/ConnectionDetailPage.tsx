@@ -1,4 +1,5 @@
 import { LastUsed } from "@/components/jackline/LastUsed";
+import { ADMIN_CONSOLE_PERMISSION } from "@/lib/permissions";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, KeyRound, ShieldBan, ShieldCheck } from "lucide-react";
@@ -26,7 +27,7 @@ import type {
   PublicGatewayCredential,
   PublicRole,
   PublicTool,
-  PublicUser,
+  DirectoryUser,
   UpstreamCredentialStatus,
 } from "@jackline/shared";
 
@@ -34,13 +35,12 @@ const OAUTH_REGISTRATION_TYPES = new Set(["cimd", "dcr"]);
 
 export function ConnectionDetailPage() {
   const { id = "" } = useParams();
-  const { tenantId, user, membership } = useAuth();
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const { tenantId, user, can } = useAuth();
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
+  const canUpdateStatus = can("connections:update_status");
   const [detail, setDetail] = useState<PublicConnectionDetail | null>(null);
   const [client, setClient] = useState<PublicClient | null>(null);
-  const [subject, setSubject] = useState<PublicUser | null>(null);
+  const [subject, setSubject] = useState<DirectoryUser | null>(null);
   const [roles, setRoles] = useState<PublicRole[]>([]);
   const [allRoles, setAllRoles] = useState<PublicRole[]>([]);
   const [tools, setTools] = useState<PublicTool[]>([]);
@@ -82,7 +82,7 @@ export function ConnectionDetailPage() {
     ] = await Promise.all([
       jacklineApi.getConnection(tenantId, id),
       jacklineApi.listClients(tenantId),
-      jacklineApi.listUsers(tenantId).catch(() => ({ items: [] as PublicUser[] })),
+      jacklineApi.listUsers(tenantId).catch(() => ({ items: [] as DirectoryUser[] })),
       jacklineApi.listRoles(tenantId).catch(() => ({ items: [] as PublicRole[] })),
       jacklineApi.listAllTools(tenantId),
       jacklineApi.listCredentials(tenantId, id),
@@ -301,10 +301,10 @@ export function ConnectionDetailPage() {
               ? `${client.name} × ${subject.name}`
               : detail.id.slice(0, 8) + "…"
           }
-          description={`${client?.name ?? detail.clientId} × ${subject?.email ?? detail.userId} — gateway auth and effective policy for this pair.`}
+          description={`${client?.name ?? detail.clientId} × ${(subject?.email ?? subject?.name) ?? detail.userId} — gateway auth and effective policy for this pair.`}
           actions={
             <>
-              {detail.status !== "active" ? (
+              {canUpdateStatus && detail.status !== "active" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -313,7 +313,7 @@ export function ConnectionDetailPage() {
                   Enable
                 </Button>
               ) : null}
-              {detail.status !== "quarantined" ? (
+              {canUpdateStatus && detail.status !== "quarantined" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -322,7 +322,7 @@ export function ConnectionDetailPage() {
                   Quarantine
                 </Button>
               ) : null}
-              {detail.status !== "disabled" ? (
+              {canUpdateStatus && detail.status !== "disabled" ? (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -331,7 +331,10 @@ export function ConnectionDetailPage() {
                   Disable
                 </Button>
               ) : null}
-              {!isOauthClient ? (
+              {!isOauthClient &&
+              can("connection_credentials:create", {
+                ownerUserId: detail.userId,
+              }) ? (
                 <Button disabled={busy || !!credential} onClick={() => void onMint()}>
                   <KeyRound className="size-4" />
                   Mint credential
@@ -403,7 +406,7 @@ export function ConnectionDetailPage() {
                 {subject ? <KindBadge kind={subject.kind} /> : null}
               </div>
               <div className="font-mono text-[13px]">
-                {subject?.email ?? detail.userId}
+                {(subject?.email ?? subject?.name) ?? detail.userId}
               </div>
               <MonoId>{detail.userId}</MonoId>
             </div>

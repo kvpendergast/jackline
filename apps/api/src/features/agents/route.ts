@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   AgentDirectoryResponseSchema,
   ApproveKnockBodySchema,
@@ -79,12 +80,22 @@ const TranscriptResponseSchema = successEnvelopeSchema(
 );
 
 export const agentRoutes = {
-  list: createRoute({
+  list: defineRoute({
     method: "get",
     path: "/agents",
+    permission: "agents:read",
     tags: ["Agents"],
-    summary: "List my agents",
-    request: { headers: TenantIdHeaderSchema },
+    summary: "List my agents (or, with scope=managed, agents I can oversee)",
+    request: {
+      headers: TenantIdHeaderSchema,
+      query: z.object({
+        scope: z.enum(["own", "managed"]).optional().openapi({
+          param: { name: "scope", in: "query" },
+          description:
+            "managed: agents of members in your scope (owners/admins: tenant, team admins: team) for the kill switch",
+        }),
+      }),
+    },
     responses: {
       200: {
         content: { "application/json": { schema: AgentListResponseSchema } },
@@ -94,9 +105,10 @@ export const agentRoutes = {
     },
   }),
 
-  create: createRoute({
+  create: defineRoute({
     method: "post",
     path: "/agents",
+    permission: "agents:create",
     tags: ["Agents"],
     summary: "Create an agent",
     request: {
@@ -114,9 +126,10 @@ export const agentRoutes = {
     },
   }),
 
-  get: createRoute({
+  get: defineRoute({
     method: "get",
     path: "/agents/{id}",
+    permission: "agents:read",
     tags: ["Agents"],
     summary: "Get an agent",
     request: {
@@ -133,9 +146,10 @@ export const agentRoutes = {
     },
   }),
 
-  update: createRoute({
+  update: defineRoute({
     method: "patch",
     path: "/agents/{id}",
+    permission: "agents:update",
     tags: ["Agents"],
     summary: "Update an agent",
     request: {
@@ -155,9 +169,10 @@ export const agentRoutes = {
     },
   }),
 
-  setTools: createRoute({
+  setTools: defineRoute({
     method: "put",
     path: "/agents/{id}/tools",
+    permission: "agents:update",
     tags: ["Agents"],
     summary: "Replace the MCP tools bound to an agent",
     request: {
@@ -182,9 +197,10 @@ export const agentRoutes = {
     },
   }),
 
-  publish: createRoute({
+  publish: defineRoute({
     method: "post",
     path: "/agents/{id}/publish",
+    permission: "agents:publish",
     tags: ["Agents"],
     summary: "Publish agent to public network directory",
     request: {
@@ -201,9 +217,10 @@ export const agentRoutes = {
     },
   }),
 
-  pause: createRoute({
+  pause: defineRoute({
     method: "post",
     path: "/agents/{id}/pause",
+    permission: "agents:pause",
     tags: ["Agents"],
     summary: "Pause agent (remove from directory)",
     request: {
@@ -220,9 +237,10 @@ export const agentRoutes = {
     },
   }),
 
-  listKnocks: createRoute({
+  listKnocks: defineRoute({
     method: "get",
     path: "/agents/{id}/knocks",
+    permission: "agents:manage_trust",
     tags: ["Agents"],
     summary: "List knocks for an agent",
     request: {
@@ -239,9 +257,10 @@ export const agentRoutes = {
     },
   }),
 
-  approveKnock: createRoute({
+  approveKnock: defineRoute({
     method: "post",
     path: "/knocks/{id}/approve",
+    permission: "agents:manage_trust",
     tags: ["Agents"],
     summary: "Approve a knock and create a trust grant",
     request: {
@@ -268,9 +287,10 @@ export const agentRoutes = {
     },
   }),
 
-  denyKnock: createRoute({
+  denyKnock: defineRoute({
     method: "post",
     path: "/knocks/{id}/deny",
+    permission: "agents:manage_trust",
     tags: ["Agents"],
     summary: "Deny a knock",
     request: {
@@ -294,9 +314,10 @@ export const agentRoutes = {
     },
   }),
 
-  listTrustGrants: createRoute({
+  listTrustGrants: defineRoute({
     method: "get",
     path: "/agents/{id}/trust-grants",
+    permission: "agents:manage_trust",
     tags: ["Agents"],
     summary: "List trust grants for an agent",
     request: {
@@ -315,9 +336,10 @@ export const agentRoutes = {
     },
   }),
 
-  listTranscript: createRoute({
+  listTranscript: defineRoute({
     method: "get",
     path: "/agents/{id}/transcript",
+    permission: "agents:read_transcript",
     tags: ["Agents"],
     summary: "Peer conversation transcript for an agent",
     request: {
@@ -339,9 +361,10 @@ export const agentRoutes = {
     },
   }),
 
-  streamTranscript: createRoute({
+  streamTranscript: defineRoute({
     method: "get",
     path: "/agents/{id}/transcript/stream",
+    permission: "agents:read_transcript",
     tags: ["Agents"],
     summary: "Live SSE stream of peer activity for an agent",
     request: {
@@ -360,9 +383,10 @@ export const agentRoutes = {
     },
   }),
 
-  revokeTrustGrant: createRoute({
+  revokeTrustGrant: defineRoute({
     method: "post",
     path: "/trust-grants/{id}/revoke",
+    permission: "agents:manage_trust",
     tags: ["Agents"],
     summary: "Revoke a trust grant",
     request: {
@@ -386,9 +410,10 @@ export const agentRoutes = {
     },
   }),
 
-  directory: createRoute({
+  directory: defineRoute({
     method: "get",
     path: "/networks/public/directory",
+    public: "Public A2A agent directory (published agents only)",
     tags: ["AgentDirectory"],
     summary: "Search public agent directory",
     request: {
@@ -408,9 +433,10 @@ export const agentRoutes = {
     },
   }),
 
-  agentRegistry: createRoute({
+  agentRegistry: defineRoute({
     method: "get",
     path: "/agent-registry",
+    public: "Alias of the public A2A agent directory",
     tags: ["AgentDirectory"],
     summary: "Alias for public agent directory search",
     request: {
@@ -430,9 +456,10 @@ export const agentRoutes = {
     },
   }),
 
-  exchangeTrustGrant: createRoute({
+  exchangeTrustGrant: defineRoute({
     method: "post",
     path: "/trust/exchange",
+    public: "A2A peer exchanges knock credentials for a grant token; authenticates itself",
     tags: ["AgentDirectory"],
     summary: "Exchange knock credentials for a jka_ peer grant token",
     request: {

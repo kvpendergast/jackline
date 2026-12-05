@@ -6,6 +6,7 @@ import {
   a2aTasks,
   db,
   knocks,
+  memberships,
   networks,
   notifications,
   tools,
@@ -57,6 +58,10 @@ import {
 } from "@jackline/shared";
 import { err, ok, type Result } from "neverthrow";
 import type { Logger } from "pino";
+import { authorize, scopeFilter } from "@jackline/authz";
+import { writeControlPlaneAudit } from "../../lib/audit/controlPlane.js";
+import { toActor } from "../../lib/authz/actor.js";
+import type { ActorAuthz } from "../../lib/authz/teamScope.js";
 import {
   authDenialToError,
   extractKnockPayload,
@@ -212,6 +217,64 @@ async function getPublicNetworkId(): Promise<Result<string, JacklineError>> {
   return ok(network.id);
 }
 
+/** Caller context for kill-switch capable agent operations. */
+export type AgentActor = ActorAuthz & { log: Logger; requestId: string };
+
+/**
+ * Owner, or an admin whose scope covers the owner (N3 kill switch).
+ * Others get 404 so agent ids can't be probed.
+ */
+async function assertAgentManager(
+  tenantId: string,
+  actor: AgentActor,
+  agentId: string,
+  permission: "agents:read" | "agents:pause" | "agents:manage_trust",
+): Promise<Result<AgentRow, JacklineError>> {
+  const [row] = await db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.id, agentId), eq(agents.tenantId, tenantId)))
+    .limit(1);
+  if (!row) return err(new NotFoundError("Agent not found"));
+  if (row.ownerUserId === actor.userId) return ok(row);
+
+  const [ownerMembership] = await db
+    .select({ team: memberships.team })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.tenantId, tenantId),
+        eq(memberships.userId, row.ownerUserId),
+      ),
+    )
+    .limit(1);
+  const allowed = authorize(toActor(actor, tenantId), permission, {
+    tenantId,
+    ownerUserId: row.ownerUserId,
+    team: ownerMembership?.team ?? null,
+  });
+  if (allowed.isErr()) return err(allowed.error);
+  return ok(row);
+}
+
+async function auditManagerAction(
+  actor: AgentActor,
+  tenantId: string,
+  agent: AgentRow,
+  action: string,
+  detail: string,
+): Promise<void> {
+  if (agent.ownerUserId === actor.userId) return;
+  await writeControlPlaneAudit(actor.log, {
+    tenantId,
+    requestId: actor.requestId,
+    action,
+    outcome: "allow",
+    subjectUserId: agent.ownerUserId,
+    reason: `by ${actor.userId}: agent ${agent.id} ${detail}`,
+  });
+}
+
 async function assertAgentOwner(
   tenantId: string,
   userId: string,
@@ -251,17 +314,47 @@ async function notifyOwner(input: {
 }
 
 export const agentServices = {
+  /**
+   * `managed` lists agents the caller may oversee (kill switch) instead of
+   * only their own: the tenant for owners/admins, their team for team admins.
+   */
   async listAgents(
     tenantId: string,
-    userId: string,
+    actor: ActorAuthz,
+    scope: "own" | "managed" = "own",
   ): Promise<Result<{ items: PublicAgent[] }, JacklineError>> {
     const baseResult = configPublicBaseUrl();
     if (baseResult.isErr()) return err(baseResult.error);
 
+    const conditions = [eq(agents.tenantId, tenantId)];
+    if (scope === "managed") {
+      const filter = scopeFilter(toActor(actor, tenantId), "agents:read");
+      if (filter.isErr()) return err(filter.error);
+      if (filter.value.kind === "own") {
+        conditions.push(eq(agents.ownerUserId, actor.userId));
+      } else if (filter.value.kind === "team") {
+        conditions.push(
+          inArray(
+            agents.ownerUserId,
+            db
+              .select({ userId: memberships.userId })
+              .from(memberships)
+              .where(
+                and(
+                  eq(memberships.tenantId, tenantId),
+                  eq(memberships.team, filter.value.team),
+                ),
+              ),
+          ),
+        );
+      }
+    } else {
+      conditions.push(eq(agents.ownerUserId, actor.userId));
+    }
     const rows = await db
       .select()
       .from(agents)
-      .where(and(eq(agents.tenantId, tenantId), eq(agents.ownerUserId, userId)))
+      .where(and(...conditions))
       .orderBy(agents.createdAt);
 
     const items: PublicAgent[] = [];
@@ -316,13 +409,13 @@ export const agentServices = {
 
   async getAgent(
     tenantId: string,
-    userId: string,
+    actor: AgentActor,
     agentId: string,
   ): Promise<Result<PublicAgent, JacklineError>> {
     const baseResult = configPublicBaseUrl();
     if (baseResult.isErr()) return err(baseResult.error);
 
-    const ownerResult = await assertAgentOwner(tenantId, userId, agentId);
+    const ownerResult = await assertAgentManager(tenantId, actor, agentId, "agents:read");
     if (ownerResult.isErr()) return err(ownerResult.error);
     const toolIds = await loadToolIds(agentId);
     return ok(toPublicAgent(ownerResult.value, baseResult.value, toolIds));
@@ -512,13 +605,13 @@ export const agentServices = {
 
   async pauseAgent(
     tenantId: string,
-    userId: string,
+    actor: AgentActor,
     agentId: string,
   ): Promise<Result<PublicAgent, JacklineError>> {
     const baseResult = configPublicBaseUrl();
     if (baseResult.isErr()) return err(baseResult.error);
 
-    const ownerResult = await assertAgentOwner(tenantId, userId, agentId);
+    const ownerResult = await assertAgentManager(tenantId, actor, agentId, "agents:pause");
     if (ownerResult.isErr()) return err(ownerResult.error);
 
     const networkResult = await getPublicNetworkId();
@@ -542,6 +635,7 @@ export const agentServices = {
           ),
         );
 
+      await auditManagerAction(actor, tenantId, ownerResult.value, "agents.pause", "paused");
       const toolIds = await loadToolIds(agentId);
       return ok(toPublicAgent(row, baseResult.value, toolIds));
     } catch (e) {
@@ -650,10 +744,10 @@ export const agentServices = {
 
   async listKnocks(
     tenantId: string,
-    userId: string,
+    actor: AgentActor,
     agentId: string,
   ): Promise<Result<{ items: PublicKnock[] }, JacklineError>> {
-    const ownerResult = await assertAgentOwner(tenantId, userId, agentId);
+    const ownerResult = await assertAgentManager(tenantId, actor, agentId, "agents:read");
     if (ownerResult.isErr()) return err(ownerResult.error);
 
     const rows = await db
@@ -803,10 +897,10 @@ export const agentServices = {
 
   async listTrustGrants(
     tenantId: string,
-    userId: string,
+    actor: AgentActor,
     agentId: string,
   ): Promise<Result<{ items: PublicTrustGrant[] }, JacklineError>> {
-    const ownerResult = await assertAgentOwner(tenantId, userId, agentId);
+    const ownerResult = await assertAgentManager(tenantId, actor, agentId, "agents:manage_trust");
     if (ownerResult.isErr()) return err(ownerResult.error);
 
     const rows = await db
@@ -837,7 +931,7 @@ export const agentServices = {
 
   async revokeTrustGrant(
     tenantId: string,
-    userId: string,
+    actor: AgentActor,
     grantId: string,
   ): Promise<Result<PublicTrustGrant, JacklineError>> {
     const [grant] = await db
@@ -847,7 +941,12 @@ export const agentServices = {
       .limit(1);
     if (!grant) return err(new NotFoundError("Trust grant not found"));
 
-    const ownerResult = await assertAgentOwner(tenantId, userId, grant.agentId);
+    const ownerResult = await assertAgentManager(
+      tenantId,
+      actor,
+      grant.agentId,
+      "agents:manage_trust",
+    );
     if (ownerResult.isErr()) return err(ownerResult.error);
 
     const [row] = await db
@@ -860,6 +959,13 @@ export const agentServices = {
       .where(eq(trustGrants.id, grantId))
       .returning();
     if (!row) return err(new NotFoundError("Trust grant not found"));
+    await auditManagerAction(
+      actor,
+      tenantId,
+      ownerResult.value,
+      "agents.revoke_trust",
+      `trust grant ${grantId} revoked`,
+    );
     return ok(toPublicTrustGrant(row));
   },
 

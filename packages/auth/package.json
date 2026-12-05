@@ -15,11 +15,11 @@
     "lint": "echo \"lint later\""
   },
   "dependencies": {
-    "@better-auth/drizzle-adapter": "^1.7.28",
+    "@better-auth/drizzle-adapter": "^1.7.29",
     "@jackline/crypto": "workspace:*",
     "@jackline/db": "workspace:*",
     "@jackline/shared": "workspace:*",
-    "better-auth": "^1.7.28",
+    "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",
     "neverthrow": "^8.2.0"
   },

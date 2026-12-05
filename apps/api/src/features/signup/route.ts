@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   ErrorEnvelopeSchema,
   successEnvelopeSchema,
@@ -38,9 +39,10 @@ const SignupStatusResponseSchema = successEnvelopeSchema(
   "SignupStatusResponse",
 );
 
-const status = createRoute({
+const status = defineRoute({
   method: "get",
   path: "/signup/status",
+  public: "Signup screen checks whether organization signup is open",
   tags: ["Auth"],
   summary: "Whether organization signup is open",
   description:
@@ -61,9 +63,10 @@ const status = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/signup",
+  public: "Creates an organization and its first user (rate limited)",
   tags: ["Auth"],
   summary: "Create organization and first admin user",
   request: {
@@ -102,9 +105,10 @@ const SocialSignupBodySchema = z
   })
   .openapi("SocialSignupBody");
 
-const createSocial = createRoute({
+const createSocial = defineRoute({
   method: "post",
   path: "/signup/social",
+  selfService: "Signed-in social-login user creates their own organization",
   tags: ["Auth"],
   summary: "Create organization for an authenticated social-login user",
   request: {

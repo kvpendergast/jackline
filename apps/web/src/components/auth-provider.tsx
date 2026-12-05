@@ -7,7 +7,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { Permission, Scope } from "@jackline/authz";
 import type { MeData, PublicMembershipContext, PublicUser } from "@jackline/shared";
+import {
+  canWith,
+  type PermissionGrants,
+  type PermissionResource,
+} from "@/lib/permissions";
 import { ApiError } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { jacklineApi } from "@/lib/jackline-api";
@@ -22,6 +28,13 @@ type AuthContextValue = {
   tenantId: string | null;
   tenant: PublicMembershipContext["tenant"] | null;
   setTenantId: (id: string) => void;
+  /**
+   * Whether the current membership holds `permission` (optionally for a
+   * specific object). Hides UI the server would refuse; never a security check.
+   */
+  can: (permission: Permission, resource?: PermissionResource) => boolean;
+  /** Scope the current membership holds for `permission`, or `null`. */
+  scopeOf: (permission: Permission) => Scope | null;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -113,6 +126,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return me.memberships.find((m) => m.tenant.id === tenantId) ?? null;
   }, [me, tenantId]);
 
+  const can = useCallback(
+    (permission: Permission, resource?: PermissionResource) =>
+      canWith(
+        {
+          userId: me?.user.id ?? null,
+          team: membership?.team ?? null,
+          grants: (membership?.permissions ?? {}) as PermissionGrants,
+        },
+        permission,
+        resource,
+      ),
+    [me, membership],
+  );
+
+  const scopeOf = useCallback(
+    (permission: Permission): Scope | null =>
+      (membership?.permissions as PermissionGrants | undefined)?.[permission] ??
+      null,
+    [membership],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       loading,
@@ -122,10 +156,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tenantId,
       tenant,
       setTenantId,
+      can,
+      scopeOf,
       refresh,
       signOut,
     }),
-    [loading, me, membership, tenantId, tenant, setTenantId, refresh, signOut],
+    [loading, me, membership, tenantId, tenant, setTenantId, can, scopeOf, refresh, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -135,4 +171,9 @@ export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;
+}
+
+/** `can(permission, resource?)` for the current membership. */
+export function useCan() {
+  return useAuth().can;
 }

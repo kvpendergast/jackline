@@ -13,14 +13,14 @@ import {
 } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import { jacklineApi } from "@/lib/jackline-api";
-import type { PublicAuditEvent, PublicClient, PublicUser } from "@jackline/shared";
+import type { PublicAuditEvent, PublicClient, DirectoryUser } from "@jackline/shared";
 import { isA2aPeerAuditReason } from "@jackline/shared";
 
 export function AuditPage() {
   const { tenantId } = useAuth();
   const [events, setEvents] = useState<PublicAuditEvent[]>([]);
   const [clients, setClients] = useState<PublicClient[]>([]);
-  const [users, setUsers] = useState<PublicUser[]>([]);
+  const [users, setUsers] = useState<DirectoryUser[]>([]);
   const [filter, setFilter] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +88,7 @@ export function AuditPage() {
         e.connectionId?.toLowerCase().includes(q) ||
         e.reason?.toLowerCase().includes(q) ||
         client?.name.toLowerCase().includes(q) ||
-        subject?.email.toLowerCase().includes(q)
+        subject?.email?.toLowerCase().includes(q)
       );
     });
   }, [events, filter, clientById, userById]);
@@ -211,7 +211,7 @@ export function AuditPage() {
                       {client?.name ?? "—"}
                       <span className="mx-1 text-border">·</span>
                       <span className="font-mono text-[12px]">
-                        {subject?.email ?? row.userId?.slice(0, 8) ?? "—"}
+                        {(subject?.email ?? subject?.name) ?? row.userId?.slice(0, 8) ?? "—"}
                       </span>
                     </TableCell>
                     <TableCell>
@@ -226,7 +226,7 @@ export function AuditPage() {
                             <p className="section-label mb-1">Input</p>
                             <pre className="max-h-64 overflow-auto border border-border bg-card p-2 font-mono text-[11px]">
                               {row.requestArgs == null
-                                ? "—"
+                                ? "Not captured"
                                 : JSON.stringify(row.requestArgs, null, 2)}
                             </pre>
                           </div>

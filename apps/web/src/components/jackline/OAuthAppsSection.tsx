@@ -37,8 +37,11 @@ export function OAuthAppsSection({
   onChanged,
   onError,
   onInfo,
+  canManage = true,
 }: {
   tenantId: string;
+  /** `oauth_apps:manage`; read-only viewers (team admins) see no edit actions. */
+  canManage?: boolean;
   apps: PublicOAuthApp[];
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
@@ -149,6 +152,7 @@ export function OAuthAppsSection({
                 </TableCell>
                 <TableCell className="text-xs">{app.linkedServerCount}</TableCell>
                 <TableCell className="text-right">
+                  {canManage ? (
                   <div className="flex justify-end gap-2">
                     <Button
                       variant="outline"
@@ -175,6 +179,7 @@ export function OAuthAppsSection({
                       Delete
                     </Button>
                   </div>
+                  ) : null}
                 </TableCell>
               </TableRow>
             ))}

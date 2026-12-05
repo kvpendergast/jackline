@@ -4,7 +4,6 @@ import type { Logger } from "pino";
 import { chatSettings, db, secrets } from "@jackline/db";
 import {
   BadRequestError,
-  ForbiddenError,
   ChatLlmProviderSchema,
   ChatReasoningEffortSchema,
   ChatReasoningSummarySchema,
@@ -23,15 +22,6 @@ import { fromDbWriteError } from "../../lib/db/fromDbWriteError.js";
 import { getSecretBox, secretAad } from "../../lib/secrets/secretBox.js";
 import { listEffectiveTools } from "../connections/effectiveTools.js";
 import { ensureJacklineChatConnection } from "./ensure.js";
-
-export type ChatActor = {
-  userId: string;
-  role: string;
-};
-
-function isFullAdmin(role: string): boolean {
-  return role === "full_admin";
-}
 
 async function loadLlmSecret(
   tenantId: string,
@@ -190,13 +180,9 @@ async function getSettings(
 async function updateSettings(
   log: Logger,
   tenantId: string,
-  actor: ChatActor,
   body: UpdateChatSettingsBody,
 ): Promise<Result<PublicChatSettings, JacklineError>> {
-  if (!isFullAdmin(actor.role)) {
-    return err(new ForbiddenError("full_admin role required"));
-  }
-
+  // Route-level `chat_settings:manage` already guards this.
   const existingKey = await loadLlmSecret(tenantId);
   if (existingKey.isErr()) return err(existingKey.error);
   const nextKey = body.apiKey?.trim() || existingKey.value;

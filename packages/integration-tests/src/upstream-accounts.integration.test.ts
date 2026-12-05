@@ -311,7 +311,7 @@ describe("upstream accounts", () => {
     const mcpClient = await client.api<{ id: string }>("/api/v1/clients", {
       method: "POST",
       tenantId,
-      body: JSON.stringify({ name: `client-${Date.now()}`, kind: "interactive" }),
+      body: JSON.stringify({ name: `client-${Date.now()}`, kind: "interactive", apiRole: "member" }),
     });
     const users = await client.api<{ items: { id: string }[] }>("/api/v1/users?limit=20", {
       tenantId,

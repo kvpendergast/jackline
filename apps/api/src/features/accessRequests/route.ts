@@ -1,4 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { defineRoute } from "../../lib/authz/routeAccess.js";
 import {
   AccessRequestStatusSchema,
   CreateAccessRequestBodySchema,
@@ -12,7 +13,6 @@ import {
   notFoundError,
   tenantScopedErrors,
 } from "../../lib/http/errorResponses.js";
-import { requireAdmin } from "../../lib/request/requireAdmin.js";
 import { TenantIdHeaderSchema } from "../../lib/request/tenantHeader.js";
 
 const AccessRequestIdParamSchema = z
@@ -67,9 +67,10 @@ const NotificationResponseSchema = successEnvelopeSchema(
   "NotificationResponse",
 );
 
-const list = createRoute({
+const list = defineRoute({
   method: "get",
   path: "/access-requests",
+  permission: "access_requests:read",
   tags: ["AccessRequests"],
   summary: "List access requests (own for members; team/tenant for admins)",
   request: {
@@ -93,9 +94,10 @@ const list = createRoute({
   },
 });
 
-const create = createRoute({
+const create = defineRoute({
   method: "post",
   path: "/access-requests",
+  permission: "access_requests:create",
   tags: ["AccessRequests"],
   summary: "Request access to a gated server for your connection",
   request: {
@@ -118,9 +120,10 @@ const create = createRoute({
   },
 });
 
-const attachAuto = createRoute({
+const attachAuto = defineRoute({
   method: "post",
   path: "/access-requests/attach-auto",
+  permission: "access_requests:create",
   tags: ["AccessRequests"],
   summary: "Attach auto-allowed tools from a server that does not require approval",
   request: {
@@ -141,12 +144,12 @@ const attachAuto = createRoute({
   },
 });
 
-const approve = createRoute({
+const approve = defineRoute({
   method: "post",
   path: "/access-requests/{id}/approve",
+  permission: "access_requests:decide",
   tags: ["AccessRequests"],
   summary: "Approve an access request (all tools or a selected subset)",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: AccessRequestIdParamSchema,
@@ -169,12 +172,12 @@ const approve = createRoute({
   },
 });
 
-const deny = createRoute({
+const deny = defineRoute({
   method: "post",
   path: "/access-requests/{id}/deny",
+  permission: "access_requests:decide",
   tags: ["AccessRequests"],
   summary: "Deny an access request",
-  middleware: [requireAdmin] as const,
   request: {
     headers: TenantIdHeaderSchema,
     params: AccessRequestIdParamSchema,
@@ -195,9 +198,10 @@ const deny = createRoute({
   },
 });
 
-const cancel = createRoute({
+const cancel = defineRoute({
   method: "post",
   path: "/access-requests/{id}/cancel",
+  permission: "access_requests:cancel",
   tags: ["AccessRequests"],
   summary: "Cancel your pending access request",
   request: {
@@ -216,9 +220,10 @@ const cancel = createRoute({
   },
 });
 
-const listNotifications = createRoute({
+const listNotifications = defineRoute({
   method: "get",
   path: "/notifications",
+  selfService: "Caller's own in-app notifications (filtered by user id)",
   tags: ["Notifications"],
   summary: "List in-app notifications for the current user",
   request: {
@@ -235,9 +240,10 @@ const listNotifications = createRoute({
   },
 });
 
-const markNotificationRead = createRoute({
+const markNotificationRead = defineRoute({
   method: "post",
   path: "/notifications/{id}/read",
+  selfService: "Caller's own in-app notifications (filtered by user id)",
   tags: ["Notifications"],
   summary: "Mark a notification as read",
   request: {
@@ -256,9 +262,10 @@ const markNotificationRead = createRoute({
   },
 });
 
-const markAllNotificationsRead = createRoute({
+const markAllNotificationsRead = defineRoute({
   method: "post",
   path: "/notifications/read-all",
+  selfService: "Caller's own in-app notifications (filtered by user id)",
   tags: ["Notifications"],
   summary: "Mark all notifications as read",
   request: {

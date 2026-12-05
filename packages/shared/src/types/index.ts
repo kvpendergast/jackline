@@ -1,10 +1,12 @@
-export { type PublicUser, PublicUserSchema, type UserKind, UserKindSchema } from './user.js';
+export { type DirectoryUser, DirectoryUserSchema, type PublicUser, PublicUserSchema, type UserKind, UserKindSchema } from './user.js';
 export { type PublicTenant, PublicTenantSchema } from './tenant.js';
 export {
   type PublicMembership,
   PublicMembershipSchema,
   type MembershipRole,
   MembershipRoleSchema,
+  MembershipRoleInputSchema,
+  LEGACY_MEMBERSHIP_ROLES,
 } from './membership.js';
 export {
   type PublicMembershipContext,

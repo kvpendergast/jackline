@@ -1,3 +1,4 @@
+import type { Permission } from "@jackline/authz";
 import type { ReactNode } from "react";
 import {
   Navigate,
@@ -9,6 +10,7 @@ import {
 } from "react-router-dom";
 import { loginPathWithReturnTo } from "@jackline/shared";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
+import { ADMIN_CONSOLE_PERMISSION } from "@/lib/permissions";
 import { AppShell } from "@/components/layout/AppShell";
 import { AccessRequestsPage } from "@/pages/AccessRequestsPage";
 import { AuditPage } from "@/pages/AuditPage";
@@ -66,27 +68,30 @@ function ProtectedLayout() {
 }
 
 function HomeRedirect() {
-  const { membership } = useAuth();
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const { can } = useAuth();
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
   return <Navigate to={isAdmin ? "/dashboard" : "/my-access"} replace />;
 }
 
 function AdminOnly({ children }: { children: ReactNode }) {
-  const { membership } = useAuth();
-  const isAdmin =
-    membership?.role === "full_admin" ||
-    membership?.role === "delegated_admin";
+  const { can } = useAuth();
+  const isAdmin = can(ADMIN_CONSOLE_PERMISSION);
   if (!isAdmin) {
     return <Navigate to="/my-access" replace />;
   }
   return children;
 }
 
-function FullAdminOnly({ children }: { children: ReactNode }) {
-  const { membership } = useAuth();
-  if (membership?.role !== "full_admin") {
+/** Route guard for pages gated on one permission (the server still enforces it). */
+function RequirePermission({
+  permission,
+  children,
+}: {
+  permission: Permission;
+  children: ReactNode;
+}) {
+  const { can } = useAuth();
+  if (!can(permission)) {
     return <Navigate to="/my-access" replace />;
   }
   return children;
@@ -179,9 +184,9 @@ export function App() {
           <Route
             path="/secrets"
             element={
-              <FullAdminOnly>
+              <RequirePermission permission="secrets:read">
                 <SecretsPage />
-              </FullAdminOnly>
+              </RequirePermission>
             }
           />
           <Route
