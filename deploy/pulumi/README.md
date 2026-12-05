@@ -147,9 +147,11 @@ Stack outputs: `budgetTopicName`, `budgetTopicId`, `budgetShutoffFunctionName`.
 
 ### Wiring the budget
 
-The topic and function are created on every VM `pulumi up`. The `gcp.billing.Budget` resource is created **only** when Pulumi config `billingAccountId` is set, so a deploy SA without billing-account permission does not fail the apply.
+The topic and function are created on every VM `pulumi up`. The `gcp.billing.Budget` resource is created **only** when the secret Pulumi config `billingAccountId` is set (in CI: the Secret Manager secret `jackline-pulumi-billingAccountId`), so a deploy SA without billing-account permission does not fail the apply.
 
-**Before the first apply**, the deploy SA also needs to create the new resources (it already has Compute, Cloud SQL, and service-account admin). Grant once as a project owner:
+**Before the first apply**, two one-time steps, both run by a **project owner** (not CI). The deploy SA never gets `roles/resourcemanager.projectIamAdmin` or `roles/iam.roleAdmin`, so it cannot grant itself or anyone else project roles. Pulumi creates no project-level IAM or custom roles for the shutoff; it references what the owner creates below by name/email and puts every other binding on the resource it protects (the VM instance, the function's Cloud Run service, the Artifact Registry repository, the source bucket, and the service accounts).
+
+**1. Roles for the deploy SA** (it already has Compute, Cloud SQL, and service-account admin):
 
 ```bash
 # PROJECT and DEPLOY_SA are the CI deploy service account's project and email.
@@ -161,29 +163,77 @@ for role in \
   roles/cloudbuild.builds.editor \
   roles/artifactregistry.admin \
   roles/storage.admin \
-  roles/iam.roleAdmin \
-  roles/resourcemanager.projectIamAdmin \
   roles/serviceusage.serviceUsageAdmin
 do
   gcloud projects add-iam-policy-binding "$PROJECT" \
-    --member="serviceAccount:${DEPLOY_SA}" --role="$role"
+    --member="serviceAccount:${DEPLOY_SA}" --role="$role" --condition=None
 done
 ```
 
 `serviceusage.serviceUsageAdmin` is only needed if this SA cannot already enable APIs (the stack already enables Compute and Cloud SQL).
 
-**Option A — Pulumi creates the $35 budget.** The deploy SA (or you, locally) also needs `billing.budgets.create` on the billing account and `pubsub.topics.setIamPolicy` on the project. Cloud Billing then grants itself `roles/pubsub.publisher` on the topic. Connecting the topic requires permission to grant that publisher role; an organization policy that blocks `iam.allowedPolicyMemberDomains` must exempt the project or the grant fails.
+**2. Owner script: custom roles, service accounts, and the two project-level bindings.** Cloud SQL has no per-instance IAM and Cloud Build's log writer has no resource to bind to, so these two bindings must be project-level. Run once as a project owner. It is safe to re-run (create commands fail harmlessly if the object already exists):
 
 ```bash
-cd deploy/pulumi/vm
-pulumi config set billingAccountId 012345-6789AB-CDEF01   # or billingAccounts/012345-6789AB-CDEF01
-# optional: pulumi config set budgetAmountUsd 35
-pulumi up
+PROJECT=your-gcp-project-id
+SQL_INSTANCE=jackline-db
+
+# Custom roles (narrowest permissions; no delete).
+gcloud iam roles create jackline.budgetShutoffVm --project="$PROJECT" \
+  --title="Jackline budget shutoff VM stop" \
+  --description="Read and stop a Compute Engine instance. No delete, start, or metadata write." \
+  --permissions=compute.instances.get,compute.instances.stop --stage=GA
+gcloud iam roles create jackline.budgetShutoffSql --project="$PROJECT" \
+  --title="Jackline budget shutoff Cloud SQL stop" \
+  --description="Read a Cloud SQL instance and patch settings.activationPolicy. No delete." \
+  --permissions=cloudsql.instances.get,cloudsql.instances.update --stage=GA
+
+# Runtime and build service accounts (the invoker SA is created by Pulumi).
+gcloud iam service-accounts create jackline-budget-fn --project="$PROJECT" \
+  --display-name="Jackline budget shutoff runtime"
+gcloud iam service-accounts create jackline-budget-build --project="$PROJECT" \
+  --display-name="Jackline budget shutoff build"
+
+# Project-level binding 1: Cloud SQL role, only on the Jackline instance.
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:jackline-budget-fn@${PROJECT}.iam.gserviceaccount.com" \
+  --role="projects/${PROJECT}/roles/jackline.budgetShutoffSql" \
+  --condition="title=jackline-db-only,description=Patch only the Jackline Cloud SQL instance,expression=resource.type == \"sqladmin.googleapis.com/Instance\" && resource.name == \"projects/${PROJECT}/instances/${SQL_INSTANCE}\""
+
+# Project-level binding 2: Cloud Build log writer for the build SA.
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:jackline-budget-build@${PROJECT}.iam.gserviceaccount.com" \
+  --role="roles/logging.logWriter" --condition=None
 ```
+
+Pulumi expects these exact names by default: roles `jackline.budgetShutoffVm` (bound on the VM by Pulumi) and `jackline.budgetShutoffSql`, accounts `jackline-budget-fn` and `jackline-budget-build`. To use other service accounts, set Pulumi config `budgetRuntimeServiceAccount` / `budgetBuildServiceAccount` (account id or full email). If the accounts or the roles do not exist at apply time, the apply fails on the first binding that references them.
+
+**Option A — Pulumi creates the $35 budget** (the setup for prod). Two things, both outside the repo:
+
+1. **The billing account ID is a secret, never in code or config files.** Create a Secret Manager secret named `jackline-pulumi-billingAccountId` whose value is the billing account ID (for example `012345-6789AB-CDEF01`; a `billingAccounts/` prefix is accepted). CI already loads every `jackline-pulumi-<key>` secret with `pulumi config set --secret <key>` ([`deploy/scripts/ci-pulumi-apply-config.sh`](../scripts/ci-pulumi-apply-config.sh)), so no workflow change is needed. The program reads it with `config.getSecret` and keeps it an `Output<string>`: it is encrypted in the stack state and masked in Pulumi output, and the CI script also registers it as a GitHub Actions log mask. Without the secret, no budget resource is created (Option B).
+
+   ```bash
+   PROJECT=your-gcp-project-id
+   printf '%s' '012345-6789AB-CDEF01' | gcloud secrets create jackline-pulumi-billingAccountId \
+     --project="$PROJECT" --replication-policy=automatic --data-file=-
+   # The deploy SA already reads the other jackline-pulumi-* secrets; confirm it can read this one.
+   ```
+
+2. **The deploy SA needs `roles/billing.costsManager` on the billing account** (not the project). It includes `billing.budgets.create`/`update`. A billing account admin runs:
+
+   ```bash
+   BILLING_ACCOUNT=012345-6789AB-CDEF01
+   gcloud billing accounts add-iam-policy-binding "$BILLING_ACCOUNT" \
+     --member="serviceAccount:${DEPLOY_SA}" --role="roles/billing.costsManager"
+   ```
+
+   The SA also needs `pubsub.topics.setIamPolicy` on the project (already in `roles/pubsub.admin`). Cloud Billing then grants itself `roles/pubsub.publisher` on the topic. Connecting the topic requires permission to grant that publisher role; an organization policy that blocks `iam.allowedPolicyMemberDomains` must exempt the project or the grant fails.
+
+For a local run instead of CI: `pulumi config set --secret billingAccountId 012345-6789AB-CDEF01`, then `pulumi up` from `deploy/pulumi/vm` (optionally `pulumi config set budgetAmountUsd 35`). The budget resource ID (`billingAccounts/…/budgets/…`) is the one place the account ID can still appear, as the Pulumi resource ID in the state file and in diffs. Keep the state bucket private; CI masks the value in logs.
 
 Thresholds are 50%, 80%, 90%, and 100% of current spend (not forecast). Billing account admins still get the usual emails. The budget is filtered to this project, monthly, USD, credits included.
 
-**Option B — create the budget yourself** and point it at the topic (use this when the deploy SA must not touch the billing account). Leave `billingAccountId` unset. After `pulumi up`, `budgetTopicId` looks like `projects/PROJECT/topics/jackline-budget`.
+**Option B — create the budget yourself** and point it at the topic (use this when the deploy SA must not touch the billing account). Leave the `jackline-pulumi-billingAccountId` secret absent. After `pulumi up`, `budgetTopicId` looks like `projects/PROJECT/topics/jackline-budget`.
 
 Console: Billing → Budgets & alerts → create a $35 / month budget for this project, thresholds 50 / 80 / 90 / 100, then **Connect a Pub/Sub topic** and select `jackline-budget`.
 
@@ -287,7 +337,7 @@ CI does **not** use your personal `gcloud` login or a long-lived JSON key.
    ```
 
 4. Enable **`iap.googleapis.com`** and **`oslogin.googleapis.com`** (IAP tunnel + OS Login SSH).
-5. The VM path creates a dedicated **`jackline-vm@…`** runtime SA (not the default Compute Engine SA) and attaches it to the instance. Set Pulumi config `deployServiceAccount` to your CI deploy SA email (CI does this automatically from `GCP_SERVICE_ACCOUNT`) so Pulumi grants `roles/iam.serviceAccountUser` on `jackline-vm` — required for OS Login and for attaching the SA at create/update time. The [budget shutoff](#budget-shutoff-circuit-breaker) needs extra project roles on this same deploy SA before its first apply (Pub/Sub, Cloud Functions, Cloud Run, Eventarc, Cloud Build, Artifact Registry, Storage, custom roles, project IAM).
+5. The VM path creates a dedicated **`jackline-vm@…`** runtime SA (not the default Compute Engine SA) and attaches it to the instance. Set Pulumi config `deployServiceAccount` to your CI deploy SA email (CI does this automatically from `GCP_SERVICE_ACCOUNT`) so Pulumi grants `roles/iam.serviceAccountUser` on `jackline-vm` — required for OS Login and for attaching the SA at create/update time. The [budget shutoff](#budget-shutoff-circuit-breaker) needs extra project roles on this same deploy SA before its first apply (Pub/Sub, Cloud Functions, Cloud Run, Eventarc, Cloud Build, Artifact Registry, Storage; no project IAM or custom-role admin). A project owner also runs the one-time owner script there.
 6. Put secrets and variables on the GitHub **`production` Environment** (both workflows set `environment: production`):
    **Settings → Environments → production**.
 

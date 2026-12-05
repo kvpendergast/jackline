@@ -23,10 +23,16 @@ const cloudSqlDiskSize = cfg.getNumber("cloudSqlDiskSize") ?? 10;
 const cloudSqlDiskType = cfg.get("cloudSqlDiskType") ?? "PD_HDD";
 const cloudSqlAutomatedBackupRetain = cfg.getNumber("cloudSqlAutomatedBackupRetain") ?? 7;
 const cloudSqlOnDemandBackupKeep = cfg.getNumber("cloudSqlOnDemandBackupKeep") ?? 7;
-// Optional. Unset skips gcp.billing.Budget so deploys work without billing-account IAM.
-const billingAccountId = cfg.get("billingAccountId");
+// Optional secret. Unset skips gcp.billing.Budget so deploys work without billing-account IAM.
+// Kept as an Output<string> (never read as plain text). In CI it comes from the Secret Manager
+// secret jackline-pulumi-billingAccountId via `pulumi config set --secret billingAccountId`.
+const billingAccountId = cfg.getSecret("billingAccountId");
 const budgetAmountUsd = cfg.getNumber("budgetAmountUsd") ?? 35;
 const budgetShutoffDryRun = cfg.getBoolean("budgetShutoffDryRun") ?? false;
+// Owner-created service accounts for the budget shutoff (README owner script).
+// Account id or full email; defaults match the script.
+const budgetRuntimeServiceAccount = cfg.get("budgetRuntimeServiceAccount");
+const budgetBuildServiceAccount = cfg.get("budgetBuildServiceAccount");
 
 const masterKey = cfg.requireSecret("jacklineMasterKey");
 const betterAuthSecret = cfg.requireSecret("betterAuthSecret");
@@ -414,6 +420,8 @@ const budgetShutoff = createBudgetShutoff({
   instanceName: instance.name,
   sqlInstanceName: sqlInstance.name,
   deployServiceAccount,
+  runtimeServiceAccount: budgetRuntimeServiceAccount,
+  buildServiceAccount: budgetBuildServiceAccount,
   billingAccountId,
   budgetAmountUsd,
   dryRun: budgetShutoffDryRun,
