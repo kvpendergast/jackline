@@ -43,7 +43,7 @@ jobs:
 
       # Prefer package.json "packageManager" (pnpm@10.33.3); do not also set version here.
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       # Do not set registry-url — setup-node would write an .npmrc that can block OIDC.
       - name: Setup Node.js
