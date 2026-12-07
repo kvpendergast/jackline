@@ -24,15 +24,26 @@ overrides:
   "react-router@8.4.0": "8.5.3"
   "zudoku>react-router": "8.5.3"
   # 14.0.7 is newer than minimumReleaseAge; 14.0.6 is the first patched
-  # 14.x (GHSA-qxr8-q827-836c). Do not remap glob 10/12 (Pulumi / npmcli).
+  # 14.x (GHSA-qxr8-q827-836c). Do not remap glob 10/12 here (Pulumi uses
+  # npm overrides in deploy/pulumi/*/package.json).
   "glob@^14.0.0": "14.0.6"
+  # glob@14.0.6 still resolves minimatch 11.0.9 (GHSA-3924-r96c-gp9w).
+  "minimatch@^11.0.0": "11.0.10"
+  # cloudevents@10 (via @google-cloud/functions-framework) still pins uuid
+  # ^8.3.2. No 8.x/9.x/10.x patch exists (GHSA-w5hq-g745-h8pq); 11.1.1 is
+  # the first patched release. cloudevents only calls uuid.v4().
+  "uuid@^8.0.0": "11.1.1"
   "js-yaml@^3.0.0": "3.15.2"
   "js-yaml@^4.0.0": "4.3.2"
   "nanoid@^3.0.0": "3.3.18"
   "@hono/node-server@^1.0.0": "^2.0.10"
-  # Docs / toolchain (Dependabot wave 4). Do not remap esbuild 0.18
-  # (@esbuild-kit / drizzle-kit); that line is dismissed as Windows/dev-server only.
+  # Docs / toolchain (Dependabot wave 4).
   "esbuild@^0.27.0": "0.28.1"
+  # @esbuild-kit/core-utils (via drizzle-kit) pins esbuild ~0.18.20. No 0.18
+  # patch exists (GHSA-67mh-4wv8-2f99, first patched 0.25.0). The loader only
+  # uses transform/transformSync, not the esbuild dev server. 0.25.12 is already
+  # in the tree via drizzle-kit itself.
+  "esbuild@^0.18.0": "0.25.12"
   toml: "5.0.1"
   # Dependabot wave 5 (PEN-42): MCP SDK / Express, docs (zudoku), shadcn CLI,
   # OpenTelemetry gRPC and pino-pretty transitives pinned to patched versions.
