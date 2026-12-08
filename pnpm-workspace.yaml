@@ -33,6 +33,10 @@ overrides:
   # ^8.3.2. No 8.x/9.x/10.x patch exists (GHSA-w5hq-g745-h8pq); 11.1.1 is
   # the first patched release. cloudevents only calls uuid.v4().
   "uuid@^8.0.0": "11.1.1"
+  # standardwebhooks 1.4.1 pulls @stablelib/ed25519 1.0.3 (GHSA-x3ff-w252-2g7j).
+  # 1.4.2 drops that dependency and bundles @noble/ed25519. @anthropic-ai/sdk
+  # 0.135.0 allows standardwebhooks ^1.0.0.
+  standardwebhooks: "1.4.2"
   "js-yaml@^3.0.0": "3.15.2"
   "js-yaml@^4.0.0": "4.3.2"
   "nanoid@^3.0.0": "3.3.18"
