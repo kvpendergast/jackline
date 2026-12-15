@@ -13,10 +13,10 @@
   },
   "dependencies": {
     "@google-cloud/functions-framework": "5.0.5",
-    "google-auth-library": "11.3.4"
+    "google-auth-library": "11.4.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "tsx": "^4.19.0",
     "typescript": "^7.0.2"
   }
