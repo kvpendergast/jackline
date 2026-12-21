@@ -15,7 +15,7 @@
     "lint": "echo \"lint later\""
   },
   "devDependencies": {
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "dependencies": {
     "neverthrow": "^8.2.0",
