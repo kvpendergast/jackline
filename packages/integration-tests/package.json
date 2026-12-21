@@ -17,7 +17,7 @@
     "@jackline/auth": "workspace:*",
     "@jackline/db": "workspace:*",
     "@jackline/shared": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"
   }
