@@ -5,7 +5,7 @@
     "@pulumi/docker": "^5.3.0",
     "@pulumi/gcp": "^8.0.0",
     "@pulumi/kubernetes": "^4.35.2",
-    "@pulumi/pulumi": "^3.280.0"
+    "@pulumi/pulumi": "^3.281.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

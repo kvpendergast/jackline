@@ -3,7 +3,7 @@
   "main": "index.ts",
   "dependencies": {
     "@pulumi/gcp": "^8.0.0",
-    "@pulumi/pulumi": "^3.280.0"
+    "@pulumi/pulumi": "^3.281.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
