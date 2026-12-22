@@ -19,16 +19,16 @@
     "tsx": "^4.23.16"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@jackline/crypto": "workspace:*",
     "@jackline/db": "workspace:*",
     "@jackline/observability": "workspace:*",
     "@jackline/policy": "workspace:*",
     "@jackline/quotas": "workspace:*",
     "@jackline/shared": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.1",
+    "hono": "^5.0.3",
     "neverthrow": "^8.2.0",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
