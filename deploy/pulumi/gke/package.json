@@ -3,7 +3,7 @@
   "main": "index.ts",
   "dependencies": {
     "@pulumi/docker": "^5.3.0",
-    "@pulumi/gcp": "^8.0.0",
+    "@pulumi/gcp": "^10.6.0",
     "@pulumi/kubernetes": "^4.35.2",
     "@pulumi/pulumi": "^3.281.0"
   },
