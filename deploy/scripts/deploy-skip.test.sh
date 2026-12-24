@@ -6,7 +6,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="${ROOT}/deploy/scripts/remote-deploy.sh"
 LIB="$(mktemp)"
-trap 'rm -f "${LIB}"' EXIT
+bind_dir=""
+trap 'rm -f "${LIB}"; [[ -n "${bind_dir}" ]] && rm -rf "${bind_dir}"' EXIT
 
 if ! grep -q '^# BEGIN deploy-skip$' "${SCRIPT}" || ! grep -q '^# END deploy-skip$' "${SCRIPT}"; then
   echo "missing deploy-skip markers in ${SCRIPT}" >&2
@@ -110,6 +111,85 @@ fi
 
 images="$(printf '%s' '{"services":{"web":{"image":"web:1"},"api":{"image":"api:1"}}}' | list_compose_images)"
 expect "image-list" "${images}" $'api\tapi:1\nweb\tweb:1'
+
+# Bind-mounted host files are not in Compose JSON (only the path is). Git
+# replaces deploy/Caddyfile with a new inode; the hash must follow contents
+# so skip_reason returns config and the deploy recreates Caddy.
+bind_dir="$(mktemp -d)"
+caddyfile="${bind_dir}/Caddyfile"
+otelcfg="${bind_dir}/otel-collector-config.yaml"
+logdir="${bind_dir}/container-logs"
+mkdir -p "${logdir}"
+printf 'reverse_proxy web:80\n' >"${caddyfile}"
+printf 'receivers: [otlp]\n' >"${otelcfg}"
+printf 'old-log\n' >"${logdir}/app.log"
+
+caddy_json() {
+  printf '{"services":{"caddy":{"image":"caddy:2.9-alpine","volumes":[{"type":"bind","source":"%s","target":"/etc/caddy/Caddyfile","read_only":true},{"type":"volume","source":"jackline_caddy_data","target":"/data"}]}}}' "${caddyfile}"
+}
+otel_json() {
+  printf '{"services":{"otel-collector":{"image":"otel/opentelemetry-collector-contrib:0.128.0","volumes":[{"type":"bind","source":"%s","target":"/etc/otelcol/config.yaml","read_only":true},{"type":"bind","source":"%s","target":"/var/lib/docker/containers","read_only":true},{"type":"volume","source":"jackline_otelcol-storage","target":"/var/lib/otelcol"}]}}}' "${otelcfg}" "${logdir}"
+}
+
+caddy_h1="$(caddy_json | effective_config_hash caddy)"
+caddy_h1b="$(caddy_json | effective_config_hash caddy)"
+expect "hash-bind-stable" "${caddy_h1}" "${caddy_h1b}"
+expect "bind-unchanged-skip" "$(skip_reason 1 healthy "sha256:${A}" "sha256:${A}" "${caddy_h1}" "${caddy_h1b}")" skip
+
+printf 'reverse_proxy web:8080\n' >"${caddyfile}"
+caddy_h2="$(caddy_json | effective_config_hash caddy)"
+if [[ "${caddy_h1}" == "${caddy_h2}" ]]; then
+  echo "FAIL Caddyfile contents should change the effective config hash" >&2
+  fail=1
+else
+  echo "ok hash-caddyfile"
+fi
+expect "caddyfile-change-recreate" "$(skip_reason 1 healthy "sha256:${A}" "sha256:${A}" "${caddy_h1}" "${caddy_h2}")" config
+
+# Same path, new inode (git checkout): contents still drive the hash.
+rm -f "${caddyfile}"
+printf 'reverse_proxy web:8080\n' >"${caddyfile}"
+caddy_h2b="$(caddy_json | effective_config_hash caddy)"
+expect "hash-caddyfile-new-inode-same-contents" "${caddy_h2}" "${caddy_h2b}"
+printf 'reverse_proxy docs:8080\n' >"${caddyfile}"
+caddy_h3="$(caddy_json | effective_config_hash caddy)"
+if [[ "${caddy_h2}" == "${caddy_h3}" ]]; then
+  echo "FAIL replacing Caddyfile inode with new contents should change the hash" >&2
+  fail=1
+else
+  echo "ok hash-caddyfile-new-inode"
+fi
+expect "caddyfile-inode-recreate" "$(skip_reason 1 running "sha256:${A}" "sha256:${A}" "${caddy_h2}" "${caddy_h3}")" config
+
+otel_h1="$(otel_json | effective_config_hash otel-collector)"
+printf 'new-log\n' >"${logdir}/app.log"
+otel_h1b="$(otel_json | effective_config_hash otel-collector)"
+expect "hash-ignores-bind-directory" "${otel_h1}" "${otel_h1b}"
+printf 'receivers: [otlp, filelog]\n' >"${otelcfg}"
+otel_h2="$(otel_json | effective_config_hash otel-collector)"
+if [[ "${otel_h1}" == "${otel_h2}" ]]; then
+  echo "FAIL otel bind-mounted config should change the hash" >&2
+  fail=1
+else
+  echo "ok hash-otel-bind-file"
+fi
+expect "otel-bind-change-recreate" "$(skip_reason 1 healthy "sha256:${A}" "sha256:${A}" "${otel_h1}" "${otel_h2}")" config
+
+# Short-form bind syntax (tests / un-normalized compose) hashes file contents too.
+short_json() {
+  printf '{"services":{"caddy":{"image":"caddy:2.9-alpine","volumes":["%s:/etc/caddy/Caddyfile:ro","caddy_data:/data"]}}}' "${caddyfile}"
+}
+short_h1="$(short_json | effective_config_hash caddy)"
+printf 'reverse_proxy web:9090\n' >"${caddyfile}"
+short_h2="$(short_json | effective_config_hash caddy)"
+if [[ "${short_h1}" == "${short_h2}" ]]; then
+  echo "FAIL short-form Caddyfile bind should change the hash" >&2
+  fail=1
+else
+  echo "ok hash-caddyfile-short-form"
+fi
+
+rm -rf "${bind_dir}"
 
 if [[ "${fail}" -ne 0 ]]; then
   echo "deploy-skip tests failed" >&2
