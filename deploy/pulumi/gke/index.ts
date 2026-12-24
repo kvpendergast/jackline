@@ -350,8 +350,8 @@ function app(
 
 app("api", apiImage.repoDigest, 8080, { healthPath: "/health", useEnvFrom: true, waitDb: true, dependsOn: [migrateJob] });
 app("gateway", gatewayImage.repoDigest, 8081, { healthPath: "/health", useEnvFrom: true, waitDb: true, dependsOn: [migrateJob] });
-app("web", webImage.repoDigest, 80, { healthPath: "/" });
-app("docs", docsImage.repoDigest, 80, { healthPath: "/" });
+app("web", webImage.repoDigest, 8080, { healthPath: "/" });
+app("docs", docsImage.repoDigest, 8080, { healthPath: "/" });
 
 // ---------------------------------------------------------------------------
 // 7. Ingress: global static IP + Google-managed cert + path routing (mirrors Caddy)
@@ -395,7 +395,7 @@ new k8s.networking.v1.Ingress(
               { path: "/api/*", pathType: "ImplementationSpecific", backend: svcBackend("api", 8080) },
               { path: "/scim/*", pathType: "ImplementationSpecific", backend: svcBackend("api", 8080) },
               { path: "/health", pathType: "ImplementationSpecific", backend: svcBackend("api", 8080) },
-              { path: "/*", pathType: "ImplementationSpecific", backend: svcBackend("web", 80) },
+              { path: "/*", pathType: "ImplementationSpecific", backend: svcBackend("web", 8080) },
             ],
           },
         },

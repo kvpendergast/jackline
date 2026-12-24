@@ -1,0 +1,12 @@
+# Optional patch after editing public hosts (defaults already use example.com).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jackline-config
+  namespace: jackline
+data:
+  WEB_ORIGIN: https://jackline.example.com
+  BETTER_AUTH_URL: https://jackline.example.com
+  JACKLINE_PUBLIC_API_URL: https://jackline.example.com
+  JACKLINE_PUBLIC_MCP_URL: https://jackline.example.com/mcp
+  JACKLINE_DOCS_HOST: docs.jackline.example.com

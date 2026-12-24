@@ -157,7 +157,10 @@ docker compose -f deploy/compose.prod.yml -f deploy/compose.postgres.yml \
   -f deploy/compose.byo-edge.yml --env-file .env.prod up -d
 ```
 
-GCP VM / Cloud SQL: `deploy/pulumi/README.md`.
+GCP VM / Cloud SQL: `deploy/pulumi/README.md`.  
+Single-node k3s + Cloudflare Tunnel: `deploy/k8s/README.md`.
+
+Production images run as non-root (API/gateway/migrate UID 10001; web/docs unprivileged nginx on port 8080).
 Build a single target:
 
 ```bash

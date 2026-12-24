@@ -9,6 +9,10 @@
 #
 # Published to GHCR by .github/workflows/publish-images.yml:
 #   ghcr.io/kvpendergast/jackline-{api,gateway,web,docs,migrate}
+#
+# Runtime targets drop root:
+#   api / gateway / migrate → UID/GID 10001 (`jackline`)
+#   web / docs              → nginxinc/nginx-unprivileged (UID 101, listen 8080)
 
 FROM node:26-bookworm-slim AS base
 WORKDIR /app
@@ -19,16 +23,27 @@ RUN npm install -g corepack@latest \
   && corepack prepare pnpm@10.33.3 --activate \
   && apt-get update \
   && apt-get install -y --no-install-recommends curl ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+  && rm -rf /var/lib/apt/lists/* \
+  && groupadd --gid 10001 jackline \
+  && useradd --uid 10001 --gid 10001 --home-dir /home/jackline --create-home --shell /usr/sbin/nologin jackline
 
 FROM base AS deps
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY apps ./apps
 COPY packages ./packages
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile \
+  && mkdir -p /home/jackline/.cache/node \
+  && cp -a /root/.cache/node/corepack /home/jackline/.cache/node/corepack \
+  && chown -R jackline:jackline /app /home/jackline
+
+# Shared Node runtime: non-root, writable HOME for pnpm/tsx caches.
+FROM deps AS node-runtime
+ENV HOME=/home/jackline
+ENV COREPACK_HOME=/home/jackline/.cache/node/corepack
+USER jackline
 
 # --- Runtime: API ---
-FROM deps AS api
+FROM node-runtime AS api
 ENV NODE_ENV=production
 ENV API_HOST=0.0.0.0
 EXPOSE 8080
@@ -37,7 +52,7 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=12 \
 CMD ["pnpm", "--filter", "@jackline/api", "start"]
 
 # --- Runtime: Gateway ---
-FROM deps AS gateway
+FROM node-runtime AS gateway
 ENV NODE_ENV=production
 ENV GATEWAY_HOST=0.0.0.0
 EXPOSE 8081
@@ -46,7 +61,7 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=12 \
 CMD ["pnpm", "--filter", "@jackline/gateway", "start"]
 
 # --- One-shot: DB migrate ---
-FROM deps AS migrate
+FROM node-runtime AS migrate
 ENV NODE_ENV=production
 CMD ["pnpm", "db:migrate"]
 
@@ -54,20 +69,21 @@ CMD ["pnpm", "db:migrate"]
 FROM deps AS web-build
 RUN pnpm --filter @jackline/web build
 
-FROM nginx:1.31-alpine AS web
+# Unprivileged nginx cannot bind :80. Compose/Caddy/GKE proxy to :8080.
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS web
 COPY deploy/nginx/web.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-build /app/apps/web/dist /usr/share/nginx/html
-EXPOSE 80
+EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
-  CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1
+  CMD wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1
 
 # --- Build: Docs (uses committed apps/docs/apis/openapi.json) ---
 FROM deps AS docs-build
 RUN pnpm --filter @jackline/docs build
 
-FROM nginx:1.31-alpine AS docs
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS docs
 COPY deploy/nginx/docs.conf /etc/nginx/conf.d/default.conf
 COPY --from=docs-build /app/apps/docs/dist /usr/share/nginx/html
-EXPOSE 80
+EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
-  CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1
+  CMD wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1

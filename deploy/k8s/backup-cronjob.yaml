@@ -1,0 +1,152 @@
+# Nightly encrypted pg_dump → S3-compatible storage (Cloudflare R2, etc.).
+# Suspended until Secret jackline-backup exists and you set suspend: false.
+# Restore example (after download):
+#   openssl enc -d -aes-256-cbc -pbkdf2 -in jackline-….dump.enc -out jackline.dump \
+#     -pass env:BACKUP_ENCRYPTION_PASSPHRASE
+#   pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL" jackline.dump
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: jackline-pg-backup
+  labels:
+    app: backup
+    app.kubernetes.io/name: backup
+spec:
+  schedule: "15 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: backup
+            app.kubernetes.io/name: backup
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: dump-encrypt
+              image: postgres:16
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "/scripts/backup.sh"]
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: jackline-secret
+                      key: DATABASE_URL
+                - name: BACKUP_ENCRYPTION_PASSPHRASE
+                  valueFrom:
+                    secretKeyRef:
+                      name: jackline-backup
+                      key: BACKUP_ENCRYPTION_PASSPHRASE
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                runAsUser: 999
+                runAsGroup: 999
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+          containers:
+            - name: upload
+              image: public.ecr.aws/aws-cli/aws-cli:2.22.35
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  enc="$(cat /backup/LATEST)"
+                  key="$(basename "${enc}")"
+                  aws s3 cp "${enc}" "s3://${S3_BUCKET}/${S3_PREFIX}/${key}" --endpoint-url "${S3_ENDPOINT}"
+                  echo "uploaded ${key}"
+              env:
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: jackline-backup
+                      key: AWS_ACCESS_KEY_ID
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: jackline-backup
+                      key: AWS_SECRET_ACCESS_KEY
+                - name: AWS_DEFAULT_REGION
+                  valueFrom:
+                    secretKeyRef:
+                      name: jackline-backup
+                      key: AWS_DEFAULT_REGION
+                - name: S3_BUCKET
+                  valueFrom:
+                    secretKeyRef:
+                      name: jackline-backup
+                      key: S3_BUCKET
+                - name: S3_ENDPOINT
+                  valueFrom:
+                    secretKeyRef:
+                      name: jackline-backup
+                      key: S3_ENDPOINT
+                - name: S3_PREFIX
+                  valueFrom:
+                    secretKeyRef:
+                      name: jackline-backup
+                      key: S3_PREFIX
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                runAsUser: 999
+                runAsGroup: 999
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+          volumes:
+            - name: scripts
+              configMap:
+                name: backup-script
+                defaultMode: 0555
+            - name: backup
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
