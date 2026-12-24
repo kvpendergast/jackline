@@ -20,7 +20,8 @@
 # That script sets JACKLINE_CFG_SHA_* and stores the value in
 # dev.jackline.effective-config-sha. The hash ignores the image tag (compared
 # separately by image ID) and JACKLINE_*_IMAGE env entries, which change every
-# commit even when the service config does not.
+# commit even when the service config does not. Bind-mounted host files
+# (Caddyfile) are included by content so a replaced inode forces a recreate.
 #
 # HTTPS: set JACKLINE_SITE_ADDRESS / JACKLINE_DOCS_SITE_ADDRESS to bare hostnames
 # (no http://) and open ports 80 + 443. See apps/docs/pages/self-hosting.mdx.

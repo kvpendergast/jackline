@@ -7,9 +7,13 @@
 # Running containers keep serving during the pull. A service is not restarted
 # when its image ID (config digest, not the registry manifest digest) matches
 # the pulled image AND its effective compose config hash matches the label
-# dev.jackline.effective-config-sha on the running container. Manifest digests
-# change every build because OCI annotations carry the git SHA; image IDs do
-# not, once images are built reproducibly. Compose's own
+# dev.jackline.effective-config-sha on the running container. That hash covers
+# the rendered Compose service JSON plus the contents of bind-mounted host
+# files (Caddyfile, otel-collector config, …). Compose JSON only records the
+# mount path, and git replaces those files with a new inode, so a path-only
+# hash would skip the recreate and leave the container on the stale inode.
+# Manifest digests change every build because OCI annotations carry the git
+# SHA; image IDs do not, once images are built reproducibly. Compose's own
 # com.docker.compose.config-hash cannot be used for this: it includes the
 # image tag, and .env.prod injects JACKLINE_*_IMAGE=…:sha-<commit> into
 # api/gateway/migrate, so that hash changes on every deploy.
@@ -222,6 +226,8 @@ compose() {
     files+=(-f "${COMPOSE_OTEL_FILE}")
     # Bind-mounted config edits don't trigger a recreate on their own; the
     # hash lands in a container label so `compose up` recreates on change.
+    # effective_config_hash also mixes in bind-mounted file contents, so a
+    # Caddyfile-only edit still changes JACKLINE_CFG_SHA_CADDY.
     if [[ -f deploy/logging/otel-collector-config.yaml ]]; then
       JACKLINE_OTEL_CONFIG_SHA="$(sha256sum deploy/logging/otel-collector-config.yaml | cut -c1-16)"
       export JACKLINE_OTEL_CONFIG_SHA
@@ -281,6 +287,9 @@ reload_caddy() {
   if [[ -z "${cid}" ]]; then
     return 0
   fi
+  # File bind mounts stay pinned to the inode from container create. After git
+  # replaces deploy/Caddyfile, reload would re-read the stale inode; callers
+  # recreate Caddy first when the effective config hash changed.
   docker exec "${cid}" caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
 }
 
@@ -521,6 +530,65 @@ def strip_service(svc):
     return svc
 
 
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def bind_source_and_target(volume):
+    if isinstance(volume, dict):
+        vtype = volume.get("type")
+        source = volume.get("source")
+        target = volume.get("target") or ""
+        if vtype and vtype != "bind":
+            return None
+        if not isinstance(source, str) or not source:
+            return None
+        if not vtype and not (
+            source.startswith("/") or source.startswith(".") or source.startswith("~")
+        ):
+            return None
+        return source, target if isinstance(target, str) else ""
+    if isinstance(volume, str):
+        parts = volume.split(":")
+        if len(parts) < 2:
+            return None
+        source, target = parts[0], parts[1]
+        if not (
+            source.startswith("/") or source.startswith(".") or source.startswith("~")
+        ):
+            return None
+        return source, target
+    return None
+
+
+def bind_mounted_files(svc):
+    # Directory mounts (Docker logs) and named volumes are skipped: hashing
+    # them would either change every deploy or is already in Compose JSON.
+    entries = []
+    volumes = svc.get("volumes")
+    if not isinstance(volumes, list):
+        return entries
+    for volume in volumes:
+        parsed = bind_source_and_target(volume)
+        if parsed is None:
+            continue
+        source, target = parsed
+        path = source if os.path.isabs(source) else os.path.abspath(source)
+        if os.path.isdir(path):
+            continue
+        if os.path.isfile(path):
+            digest = file_sha256(path)
+        else:
+            digest = "missing"
+        entries.append({"sha256": digest, "target": target})
+    entries.sort(key=lambda item: (item["target"], item["sha256"]))
+    return entries
+
+
 mode = os.environ["JACKLINE_COMPOSE_PY_MODE"]
 doc = json.load(sys.stdin)
 services = doc.get("services") or {}
@@ -540,12 +608,21 @@ name = os.environ.get("JACKLINE_HASH_SERVICE", "")
 svc = services.get(name)
 if not isinstance(svc, dict):
     sys.exit(2)
+stripped = strip_service(svc)
 payload = json.dumps(
-    strip_service(svc),
+    stripped,
     sort_keys=True,
     separators=(",", ":"),
     ensure_ascii=True,
 )
+binds = bind_mounted_files(stripped)
+if binds:
+    payload = payload + "\n" + json.dumps(
+        binds,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
 sys.stdout.write(hashlib.sha256(payload.encode()).hexdigest() + "\n")
 PY
 )"
@@ -799,7 +876,8 @@ ensure_otel() {
     return 0
   fi
   echo "Updating otel-collector (${reason})"
-  compose up -d --no-deps --remove-orphans otel-collector
+  # Recreate so a replaced bind-mounted config inode is remounted.
+  compose up -d --no-deps --force-recreate --remove-orphans otel-collector
 }
 
 DEPLOY_START=$SECONDS
@@ -942,9 +1020,16 @@ if [[ -z "${live}" ]]; then
   phase_end
 else
   # Load the new Caddyfile (active health checks) before scale=2 so Caddy can
-  # skip the new replica until it passes /health. Recreate is still deferred
-  # to ensure_caddy so a reload blip does not take TLS down mid-roll.
-  reload_caddy
+  # skip the new replica until it passes /health. A file bind mount stays on
+  # the inode from container create, so reload cannot pick up a git-replaced
+  # Caddyfile — recreate first when the effective config hash changed.
+  caddy_reason="$(service_skip_reason caddy "${COMPOSE_JSON}")"
+  if [[ "${caddy_reason}" == "skip" ]]; then
+    reload_caddy
+  else
+    echo "Caddy image or config changed (${caddy_reason}); recreating before rolling services"
+    ensure_caddy
+  fi
   phase_begin roll-api
   roll_or_skip api
   phase_end
