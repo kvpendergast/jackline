@@ -5,6 +5,8 @@ title: Self-hosting
 **Primary path:** generic Docker Compose with Postgres in the stack.  
 **Recipes** below swap the database, edge proxy, or cloud provider without changing the product model.
 
+Production images run as unprivileged users: API / gateway / migrate as UID 10001, web / docs as nginx-unprivileged on port **8080**. Caddy still publishes host ports 80/443.
+
 Jackline runs as **api**, **gateway**, **web**, and **docs**. Public URLs are the contract: set `WEB_ORIGIN`, `BETTER_AUTH_URL`, `JACKLINE_PUBLIC_API_URL`, and `JACKLINE_PUBLIC_MCP_URL` to what browsers and MCP clients actually call. Cursor uses `JACKLINE_PUBLIC_MCP_URL`. In-product Chat uses `JACKLINE_INTERNAL_MCP_URL` (Compose default `http://gateway:8081/mcp`).
 
 ## Quick start (generic Docker)
@@ -160,10 +162,14 @@ docker compose -f deploy/compose.prod.yml -f deploy/compose.postgres.yml \
 | --- | --- | --- |
 | `JACKLINE_API_PUBLISH_PORT` | 8080 | api |
 | `JACKLINE_GATEWAY_PUBLISH_PORT` | 8081 | gateway |
-| `JACKLINE_WEB_PUBLISH_PORT` | 8088 | web |
-| `JACKLINE_DOCS_PUBLISH_PORT` | 8089 | docs |
+| `JACKLINE_WEB_PUBLISH_PORT` | 8088 | web (container port 8080) |
+| `JACKLINE_DOCS_PUBLISH_PORT` | 8089 | docs (container port 8080) |
 
 If UI and API are on different hosts, set `WEB_ORIGIN` to the UI origin and `BETTER_AUTH_URL` / `JACKLINE_PUBLIC_API_URL` to the API origin. Use `JACKLINE_ADDITIONAL_ORIGINS` for extra browser origins.
+
+### Single-node k3s + Cloudflare Tunnel
+
+For a home-lab or small VM Kubernetes install with no inbound ports, see **[deploy/k8s/README.md](https://github.com/kvpendergast/jackline/blob/main/deploy/k8s/README.md)**. That overlay runs Postgres, migrate, api, gateway, web, docs, Caddy, and `cloudflared` in namespace `jackline`, with NetworkPolicy default-deny and a suspended nightly encrypted `pg_dump` CronJob.
 
 ### HTTPS on a real domain
 

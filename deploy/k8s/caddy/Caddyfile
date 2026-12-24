@@ -1,0 +1,111 @@
+# In-cluster edge for k3s + Cloudflare Tunnel.
+# TLS terminates at Cloudflare. cloudflared forwards to this process on :8080.
+# Host routing matches deploy/Caddyfile: app host vs docs host.
+{
+	auto_https off
+	admin off
+}
+
+(api_proxy) {
+	reverse_proxy api:8080 {
+		health_uri /health
+		health_interval 5s
+		health_timeout 2s
+		fail_duration 10s
+		unhealthy_status 5xx
+	}
+}
+
+{$JACKLINE_SITE_ADDRESS} {
+	handle /api/v1/chat {
+		reverse_proxy api:8080 {
+			flush_interval -1
+			health_uri /health
+			health_interval 5s
+			health_timeout 2s
+			fail_duration 10s
+			unhealthy_status 5xx
+		}
+	}
+
+	handle /mcp* {
+		encode gzip
+		reverse_proxy gateway:8081 {
+			health_uri /health
+			health_interval 5s
+			health_timeout 2s
+			fail_duration 10s
+			unhealthy_status 5xx
+		}
+	}
+
+	handle /api* {
+		encode gzip
+		import api_proxy
+	}
+
+	handle /scim* {
+		import api_proxy
+	}
+
+	handle /agents/* {
+		encode gzip
+		import api_proxy
+	}
+
+	handle /a2a/* {
+		encode gzip
+		import api_proxy
+	}
+
+	handle /.well-known/oauth-authorization-server* {
+		encode gzip
+		import api_proxy
+	}
+
+	handle /.well-known/oauth-protected-resource* {
+		encode gzip
+		reverse_proxy gateway:8081 {
+			health_uri /health
+			health_interval 5s
+			health_timeout 2s
+			fail_duration 10s
+			unhealthy_status 5xx
+		}
+	}
+
+	handle /oauth/* {
+		encode gzip
+		import api_proxy
+	}
+
+	handle /health {
+		import api_proxy
+	}
+
+	handle /openapi.json {
+		rewrite * /docs
+		import api_proxy
+	}
+
+	handle {
+		reverse_proxy web:8080 {
+			health_uri /
+			health_interval 5s
+			health_timeout 2s
+			fail_duration 10s
+			unhealthy_status 5xx
+		}
+	}
+}
+
+http://{$JACKLINE_DOCS_HOST} {
+	encode gzip
+	reverse_proxy docs:8080 {
+		health_uri /
+		health_interval 5s
+		health_timeout 2s
+		fail_duration 10s
+		unhealthy_status 5xx
+	}
+}

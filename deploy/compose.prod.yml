@@ -25,6 +25,9 @@
 # HTTPS: set JACKLINE_SITE_ADDRESS / JACKLINE_DOCS_SITE_ADDRESS to bare hostnames
 # (no http://) and open ports 80 + 443. See apps/docs/pages/self-hosting.mdx.
 #
+# Runtime images are non-root: api/gateway/migrate UID 10001; web/docs
+# nginx-unprivileged listening on 8080 (Caddy still publishes host 80/443).
+#
 # Dev / try-it stack: deploy/docker-compose.yml + Dockerfile.dev
 
 name: jackline
@@ -123,7 +126,7 @@ services:
     depends_on:
       - api
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -140,7 +143,7 @@ services:
     labels:
       dev.jackline.effective-config-sha: ${JACKLINE_CFG_SHA_DOCS:-unset}
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null"]
       interval: 10s
       timeout: 3s
       retries: 5

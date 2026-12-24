@@ -54,11 +54,11 @@
 	}
 
 	handle {
-		reverse_proxy web:80
+		reverse_proxy web:8080
 	}
 }
 
 {$JACKLINE_DOCS_SITE_ADDRESS} {
 	encode gzip
-	reverse_proxy docs:80
+	reverse_proxy docs:8080
 }

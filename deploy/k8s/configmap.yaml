@@ -1,0 +1,24 @@
+# Non-secret runtime config. Replace example.com hosts before apply.
+# Secrets live in Secret jackline-secret (see examples/secret.example.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jackline-config
+  labels:
+    app.kubernetes.io/name: jackline-config
+data:
+  NODE_ENV: production
+  LOG_LEVEL: info
+  JACKLINE_TENANCY: single
+  JACKLINE_SECRET_STORAGE_LOCATION: local
+  WEB_ORIGIN: https://jackline.example.com
+  BETTER_AUTH_URL: https://jackline.example.com
+  JACKLINE_PUBLIC_API_URL: https://jackline.example.com
+  JACKLINE_PUBLIC_MCP_URL: https://jackline.example.com/mcp
+  JACKLINE_INTERNAL_MCP_URL: http://gateway:8081/mcp
+  API_HOST: "0.0.0.0"
+  API_PORT: "8080"
+  GATEWAY_HOST: "0.0.0.0"
+  GATEWAY_PORT: "8081"
+  JACKLINE_SITE_ADDRESS: ":8080"
+  JACKLINE_DOCS_HOST: docs.jackline.example.com

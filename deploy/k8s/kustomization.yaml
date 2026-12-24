@@ -1,0 +1,47 @@
+# Jackline on single-node k3s behind a Cloudflare Tunnel.
+# Pin image tags here (or `kustomize edit set image`) before applying.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: jackline
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres.yaml
+  - migrate-job.yaml
+  - api.yaml
+  - gateway.yaml
+  - web.yaml
+  - docs.yaml
+  - caddy.yaml
+  - cloudflared.yaml
+  - networkpolicy.yaml
+  - backup-cronjob.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: caddy-config
+    files:
+      - Caddyfile=caddy/Caddyfile
+  - name: backup-script
+    files:
+      - backup.sh=backup/backup.sh
+
+images:
+  - name: ghcr.io/kvpendergast/jackline-api
+    newTag: latest
+  - name: ghcr.io/kvpendergast/jackline-gateway
+    newTag: latest
+  - name: ghcr.io/kvpendergast/jackline-web
+    newTag: latest
+  - name: ghcr.io/kvpendergast/jackline-docs
+    newTag: latest
+  - name: ghcr.io/kvpendergast/jackline-migrate
+    newTag: latest
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: jackline
+    includeSelectors: false
