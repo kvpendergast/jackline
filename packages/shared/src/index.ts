@@ -74,6 +74,25 @@ export {
   formatMcpToolName,
   sanitizeMcpNameSegment,
 } from "./mcp/toolName.js";
+export {
+  MCP_PROTOCOL_2026_07_28,
+  MCP_SUPPORTED_PROTOCOL_VERSIONS,
+  MCP_ERROR_HEADER_MISMATCH,
+  MCP_ERROR_UNSUPPORTED_PROTOCOL_VERSION,
+  MCP_ERROR_URL_ELICITATION_REQUIRED,
+} from "./mcp/mcpProtocol.js";
+export { handleDualEraMcpHttp } from "./mcp/dualEraServer.js";
+export {
+  connectMcpHttpClient,
+  McpHttpAuthError,
+  type McpHttpSession,
+  type McpListedTool,
+  type McpCallToolResult,
+} from "./mcp/modernClient.js";
+export {
+  modernRequestHeaders,
+  modernRequestMeta,
+} from "./mcp/mcpHttp.js";
 
 export { escapeHtml } from "./html/escapeHtml.js";
 export {

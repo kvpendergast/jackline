@@ -10,7 +10,9 @@ import { db, secrets, servers, upstreamAccounts, type Secret as SecretRow } from
 import {
   BadRequestError,
   classifyOAuthRefreshFailure,
+  connectMcpHttpClient,
   formatAccountList,
+  type McpHttpSession,
   type UpstreamAccountRef,
   getConfig,
   isInvalidUpstreamTokenError,
@@ -597,8 +599,7 @@ export function formatUpstreamError(
 }
 
 export type ConnectedUpstream = {
-  client: Client;
-  transport: StreamableHTTPClientTransport;
+  client: McpHttpSession;
   close: () => Promise<void>;
   /** Credential this connection carries (ids only). */
   auth: UpstreamAttemptAuth | null;
@@ -647,32 +648,53 @@ async function openUpstreamUntraced(
     return err(new BadRequestError(`Invalid server baseUrl: ${server.baseUrl}`));
   }
 
-  const transport = new StreamableHTTPClientTransport(baseUrl, {
-    requestInit: { headers },
-    // Injects traceparent per request from the active span (connect, then
-    // the enclosing jackline.upstream.mcp.call for tools/call).
-    fetch: tracedFetch(otelConfig),
-  });
-  const client = new Client({ name: "jackline-gateway", version: "0.0.0" });
-
+  const fetchImpl = tracedFetch(otelConfig);
   try {
-    await client.connect(transport as unknown as Transport);
+    const client = await connectMcpHttpClient({
+      url: baseUrl,
+      headers,
+      fetch: fetchImpl,
+      clientInfo: { name: "jackline-gateway", version: "0.0.0" },
+      connectLegacy: async () => {
+        const transport = new StreamableHTTPClientTransport(baseUrl, {
+          requestInit: { headers },
+          // Injects traceparent per request from the active span (connect, then
+          // the enclosing jackline.upstream.mcp.call for tools/call).
+          fetch: fetchImpl,
+        });
+        const sdkClient = new Client({ name: "jackline-gateway", version: "0.0.0" });
+        try {
+          await sdkClient.connect(transport as unknown as Transport);
+        } catch (cause) {
+          await sdkClient.close().catch(() => undefined);
+          await transport.close().catch(() => undefined);
+          throw cause;
+        }
+        return {
+          era: "legacy" as const,
+          listTools: async (params) =>
+            sdkClient.listTools(params?.cursor ? { cursor: params.cursor } : undefined),
+          callTool: async (call) =>
+            sdkClient.callTool({
+              name: call.name,
+              arguments: call.arguments ?? {},
+            }),
+          close: async () => {
+            await sdkClient.close().catch(() => undefined);
+            await transport.close().catch(() => undefined);
+          },
+        };
+      },
+    });
+    return ok({
+      client,
+      close: client.close,
+      auth: null,
+      inspectToken: noInspect,
+    });
   } catch (cause) {
-    await client.close().catch(() => undefined);
-    await transport.close().catch(() => undefined);
     return err(formatUpstreamError(cause, "connect"));
   }
-
-  return ok({
-    client,
-    transport,
-    close: async () => {
-      await client.close().catch(() => undefined);
-      await transport.close().catch(() => undefined);
-    },
-    auth: null,
-    inspectToken: noInspect,
-  });
 }
 
 function withAuth(

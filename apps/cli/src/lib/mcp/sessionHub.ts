@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { watch, type FSWatcher } from "node:fs";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { handleDualEraMcpHttp } from "@jackline/shared";
 import consola from "consola";
 import { loadConfig } from "../config.js";
 import type { JacklinePaths } from "../paths.js";
@@ -129,7 +130,10 @@ export function createSessionHub(paths: JacklinePaths) {
     return transport.handleRequest(req, { parsedBody });
   }
 
-  async function handleRequest(req: Request): Promise<Response> {
+  async function handleLegacy(
+    req: Request,
+    parsedBody: unknown,
+  ): Promise<Response> {
     const sessionId = req.headers.get("mcp-session-id");
     if (sessionId) {
       const session = sessions.get(sessionId);
@@ -147,17 +151,20 @@ export function createSessionHub(paths: JacklinePaths) {
       return jsonRpcError(405, -32000, "Method not allowed");
     }
 
-    let parsedBody: unknown;
-    try {
-      parsedBody = await req.json();
-    } catch {
-      return jsonRpcError(400, -32700, "Parse error");
-    }
-
     if (isInitializePayload(parsedBody)) {
       return handleInitialize(req, parsedBody);
     }
     return handleStateless(req, parsedBody);
+  }
+
+  async function handleRequest(req: Request): Promise<Response> {
+    return handleDualEraMcpHttp({
+      request: req,
+      serverInfo: { name: "jackline", version: "0.0.0" },
+      capabilities: { tools: { listChanged: true } },
+      cacheScope: "private",
+      handleLegacy,
+    });
   }
 
   startWatch();
