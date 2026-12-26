@@ -107,6 +107,30 @@ describe("discoverMcpOAuthMetadata", () => {
       result.value.tokenEndpoint,
       "https://auth.example.com/oauth/token",
     );
+    assert.equal(result.value.issuer, "https://auth.example.com");
+  });
+
+  it("records authorization_response_iss_parameter_supported from AS metadata", async () => {
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith("/.well-known/oauth-authorization-server")) {
+        return new Response(
+          JSON.stringify({
+            issuer: "https://auth.example.com",
+            authorization_endpoint: "https://auth.example.com/oauth/authorize",
+            token_endpoint: "https://auth.example.com/oauth/token",
+            authorization_response_iss_parameter_supported: true,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    const result = await discoverMcpOAuthMetadata("https://mcp.example.com");
+    assert.ok(result.isOk());
+    assert.equal(result.value.issuer, "https://auth.example.com");
+    assert.equal(result.value.authorizationResponseIssParameterSupported, true);
   });
 });
 

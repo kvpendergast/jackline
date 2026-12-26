@@ -52,14 +52,20 @@ export {
   exchangeAuthorizationCode,
   registerDynamicOAuthClient,
   discoverMcpOAuthMetadata,
+  discoverAuthorizationServerIssuerFromAuthorizeUrl,
   type PkcePair,
   type DiscoveredMcpOAuth,
   type DiscoverFetch,
+  type AuthorizationServerIssuerRecord,
   parseResourceMetadataFromWwwAuthenticate,
   parseScopeFromWwwAuthenticate,
   wellKnownWithPathInsertion,
   authorizationServerMetadataUrls,
 } from "./upstream/oauth.js";
+export {
+  validateAuthorizationResponseIss,
+  type AuthorizationResponseIssInput,
+} from "./upstream/oauthIss.js";
 export {
   resolveServerOAuthClient,
   applyOAuthClientOverride,

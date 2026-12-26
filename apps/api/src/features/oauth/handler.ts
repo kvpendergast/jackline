@@ -35,16 +35,12 @@ export async function oauthCallbackHandler(c: Context<JacklineEnv>) {
     ? config.value.WEB_ORIGIN.replace(/\/$/, "")
     : "http://127.0.0.1:5173";
 
-  if (query.error) {
-    const msg = query.error_description || query.error;
-    return c.redirect(
-      `${webOrigin}/my-access?oauth_error=${encodeURIComponent(msg)}`,
-    );
-  }
-
   const result = await oauthServices.handleCallback(log, {
     code: query.code,
     state: query.state,
+    iss: query.iss,
+    error: query.error,
+    errorDescription: query.error_description,
   });
 
   if (result.isErr()) {
