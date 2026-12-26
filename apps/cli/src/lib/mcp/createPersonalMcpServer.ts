@@ -12,7 +12,6 @@ import {
   type AdvertisedMcpTool,
 } from "@jackline/shared";
 import consola from "consola";
-import { z } from "zod";
 import type { JacklineConfigServer, JacklinePaths } from "../paths.js";
 import { isToolEnabled } from "../toolPolicy.js";
 import { jsonSchemaToZod } from "./jsonSchemaToZod.js";
@@ -29,24 +28,6 @@ export type PersonalMcpHandle = {
   /** Re-apply server list / tool policy. Emits tools/list_changed when connected. */
   applyServers: (servers: JacklineConfigServer[]) => Promise<void>;
 };
-
-const LooseListToolsResultSchema = z
-  .object({
-    tools: z.array(
-      z
-        .object({
-          name: z.string(),
-          title: z.unknown().optional(),
-          description: z.unknown().optional(),
-          inputSchema: z.unknown().optional(),
-          outputSchema: z.unknown().optional(),
-          annotations: z.unknown().optional(),
-          icons: z.unknown().optional(),
-        })
-        .passthrough(),
-    ),
-  })
-  .passthrough();
 
 function topologyKey(servers: JacklineConfigServer[]): string {
   return servers
@@ -218,13 +199,16 @@ export async function createPersonalMcpServer(
       }
 
       try {
-        const listed = await connected.client.request(
-          { method: "tools/list" },
-          LooseListToolsResultSchema,
-        );
-        for (const tool of listed.tools) {
-          registerOne(upstream, tool);
-        }
+        let cursor: string | undefined;
+        do {
+          const listed = await connected.client.listTools(
+            cursor ? { cursor } : undefined,
+          );
+          for (const tool of listed.tools) {
+            registerOne(upstream, tool);
+          }
+          cursor = listed.nextCursor;
+        } while (cursor);
       } catch (cause) {
         const detail = cause instanceof Error ? cause.message : String(cause);
         consola.warn(`tools/list failed for "${upstream.name}": ${detail}`);

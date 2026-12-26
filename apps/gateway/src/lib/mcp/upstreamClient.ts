@@ -10,7 +10,9 @@ import { db, secrets, servers, upstreamAccounts, type Secret as SecretRow } from
 import {
   BadRequestError,
   classifyOAuthRefreshFailure,
+  connectMcpHttpClient,
   formatAccountList,
+  type McpHttpSession,
   type UpstreamAccountRef,
   getConfig,
   isInvalidUpstreamTokenError,
@@ -37,6 +39,7 @@ import { otelConfig } from "../observability.js";
 import { getSecretBox, secretAad } from "../secretBox.js";
 import type { UpstreamAttemptAuth } from "./authRetry.js";
 import { loadOAuthClientOverrideForServer } from "./oauthAppOverride.js";
+import { callLegacyTool, listLegacyTools } from "./upstreamToolResult.js";
 import { logGoogleTokenInfo } from "./tokenInfoDebug.js";
 import { loadUpstreamAccountEmail } from "./upstreamAccounts.js";
 
@@ -597,8 +600,7 @@ export function formatUpstreamError(
 }
 
 export type ConnectedUpstream = {
-  client: Client;
-  transport: StreamableHTTPClientTransport;
+  client: McpHttpSession;
   close: () => Promise<void>;
   /** Credential this connection carries (ids only). */
   auth: UpstreamAttemptAuth | null;
@@ -647,32 +649,49 @@ async function openUpstreamUntraced(
     return err(new BadRequestError(`Invalid server baseUrl: ${server.baseUrl}`));
   }
 
-  const transport = new StreamableHTTPClientTransport(baseUrl, {
-    requestInit: { headers },
-    // Injects traceparent per request from the active span (connect, then
-    // the enclosing jackline.upstream.mcp.call for tools/call).
-    fetch: tracedFetch(otelConfig),
-  });
-  const client = new Client({ name: "jackline-gateway", version: "0.0.0" });
-
+  const fetchImpl = tracedFetch(otelConfig);
   try {
-    await client.connect(transport as unknown as Transport);
+    const client = await connectMcpHttpClient({
+      url: baseUrl,
+      headers,
+      fetch: fetchImpl,
+      clientInfo: { name: "jackline-gateway", version: "0.0.0" },
+      connectLegacy: async () => {
+        const transport = new StreamableHTTPClientTransport(baseUrl, {
+          requestInit: { headers },
+          // Injects traceparent per request from the active span (connect, then
+          // the enclosing jackline.upstream.mcp.call for tools/call).
+          fetch: fetchImpl,
+        });
+        const sdkClient = new Client({ name: "jackline-gateway", version: "0.0.0" });
+        try {
+          await sdkClient.connect(transport as unknown as Transport);
+        } catch (cause) {
+          await sdkClient.close().catch(() => undefined);
+          await transport.close().catch(() => undefined);
+          throw cause;
+        }
+        return {
+          era: "legacy" as const,
+          listTools: async (params) => listLegacyTools(sdkClient, params),
+          callTool: async (call) =>
+            callLegacyTool(sdkClient, call.name, call.arguments ?? {}),
+          close: async () => {
+            await sdkClient.close().catch(() => undefined);
+            await transport.close().catch(() => undefined);
+          },
+        };
+      },
+    });
+    return ok({
+      client,
+      close: client.close,
+      auth: null,
+      inspectToken: noInspect,
+    });
   } catch (cause) {
-    await client.close().catch(() => undefined);
-    await transport.close().catch(() => undefined);
     return err(formatUpstreamError(cause, "connect"));
   }
-
-  return ok({
-    client,
-    transport,
-    close: async () => {
-      await client.close().catch(() => undefined);
-      await transport.close().catch(() => undefined);
-    },
-    auth: null,
-    inspectToken: noInspect,
-  });
 }
 
 function withAuth(

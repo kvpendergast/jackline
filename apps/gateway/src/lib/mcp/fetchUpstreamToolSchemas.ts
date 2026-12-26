@@ -8,7 +8,6 @@ import {
   type McpToolAnnotations,
   type McpToolIcon,
 } from "@jackline/shared";
-import { z } from "zod";
 import {
   connectUpstream,
   formatUpstreamError,
@@ -31,28 +30,6 @@ type CacheEntry = {
 
 const CACHE_TTL_MS = 60_000;
 const schemaCache = new Map<string, CacheEntry>();
-
-/**
- * Loose tools/list payload so a single tool with a non-object outputSchema
- * or extra 2020-12 keywords does not fail the whole catalog fetch.
- */
-const LooseListToolsResultSchema = z
-  .object({
-    tools: z.array(
-      z
-        .object({
-          name: z.string(),
-          title: z.unknown().optional(),
-          description: z.unknown().optional(),
-          inputSchema: z.unknown().optional(),
-          outputSchema: z.unknown().optional(),
-          annotations: z.unknown().optional(),
-          icons: z.unknown().optional(),
-        })
-        .passthrough(),
-    ),
-  })
-  .passthrough();
 
 function cacheKey(tenantId: string, serverId: string): string {
   return `${tenantId}:${serverId}`;
@@ -119,14 +96,17 @@ export async function fetchUpstreamToolMeta(
   }
 
   try {
-    const listed = await connected.value.client.request(
-      { method: "tools/list" },
-      LooseListToolsResultSchema,
-    );
     const byName = new Map<string, UpstreamToolMeta>();
-    for (const tool of listed.tools) {
-      byName.set(tool.name, metaFromListedTool(tool));
-    }
+    let cursor: string | undefined;
+    do {
+      const listed = await connected.value.client.listTools(
+        cursor ? { cursor } : undefined,
+      );
+      for (const tool of listed.tools) {
+        byName.set(tool.name, metaFromListedTool(tool));
+      }
+      cursor = listed.nextCursor;
+    } while (cursor);
 
     schemaCache.set(key, {
       expiresAt: Date.now() + CACHE_TTL_MS,

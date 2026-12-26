@@ -1,5 +1,6 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { McpHttpSession, McpListedTool } from "@jackline/shared";
 import { z } from "zod";
 
 /**
@@ -12,6 +13,19 @@ const LooseCallToolResultSchema = z
     structuredContent: z.unknown().optional(),
     isError: z.boolean().optional(),
     _meta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .passthrough();
+
+const LooseListToolsResultSchema = z
+  .object({
+    tools: z.array(
+      z
+        .object({
+          name: z.string(),
+        })
+        .passthrough(),
+    ),
+    nextCursor: z.string().optional(),
   })
   .passthrough();
 
@@ -37,7 +51,27 @@ export function asCallToolResult(raw: {
   return result;
 }
 
-export async function callUpstreamTool(
+export async function listLegacyTools(
+  client: Client,
+  params?: { cursor?: string },
+): Promise<{ tools: McpListedTool[]; nextCursor?: string | undefined }> {
+  const listed = await client.request(
+    {
+      method: "tools/list",
+      ...(params?.cursor ? { params: { cursor: params.cursor } } : {}),
+    },
+    LooseListToolsResultSchema,
+  );
+  const tools: McpListedTool[] = listed.tools.map((tool) => ({
+    ...tool,
+    name: tool.name,
+  }));
+  return listed.nextCursor
+    ? { tools, nextCursor: listed.nextCursor }
+    : { tools };
+}
+
+export async function callLegacyTool(
   client: Client,
   name: string,
   args: Record<string, unknown>,
@@ -46,5 +80,14 @@ export async function callUpstreamTool(
     { method: "tools/call", params: { name, arguments: args } },
     LooseCallToolResultSchema,
   );
+  return asCallToolResult(raw);
+}
+
+export async function callUpstreamTool(
+  client: McpHttpSession,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<CallToolResult> {
+  const raw = await client.callTool({ name, arguments: args });
   return asCallToolResult(raw);
 }

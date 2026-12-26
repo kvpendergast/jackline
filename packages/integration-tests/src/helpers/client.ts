@@ -71,6 +71,7 @@ export class ApiClient {
   async gatewayMcp(
     token: string,
     body: Record<string, unknown>,
+    extraHeaders: Record<string, string> = {},
   ): Promise<Response> {
     return fetch(`${this.gatewayUrl}/mcp`, {
       method: "POST",
@@ -78,6 +79,7 @@ export class ApiClient {
         Authorization: `Bearer ${token}`,
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
+        ...extraHeaders,
       },
       body: JSON.stringify(body),
     });

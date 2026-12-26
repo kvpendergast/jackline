@@ -1,13 +1,18 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { resolveOAuthAccessToken } from "@jackline/shared";
+import {
+  connectMcpHttpClient,
+  resolveOAuthAccessToken,
+  type McpHttpSession,
+} from "@jackline/shared";
+import { callLegacyTool, listLegacyTools } from "./upstreamToolResult.js";
 import consola from "consola";
 import type { JacklineConfigServer, JacklinePaths } from "../paths.js";
 import { getSecretPlaintext, putSecret } from "../secrets.js";
 
 export type ConnectedUpstream = {
-  client: Client;
+  client: McpHttpSession;
   close: () => Promise<void>;
 };
 
@@ -127,34 +132,51 @@ async function openUpstream(
     throw new Error(`Invalid baseUrl for "${server.name}": ${server.baseUrl}`);
   }
 
-  const transport = new StreamableHTTPClientTransport(baseUrl, {
-    fetch: fetchMcp,
-    requestInit: {
-      headers: {
-        Authorization: `Bearer ${auth.bearer}`,
-      },
-    },
-  });
-  const client = new Client({ name: "jackline-cli", version: "0.0.0" });
-
+  const headers = { Authorization: `Bearer ${auth.bearer}` };
   try {
-    await client.connect(transport as unknown as Transport);
+    const client = await connectMcpHttpClient({
+      url: baseUrl,
+      headers,
+      fetch: (input, init) =>
+        fetchMcp(
+          typeof input === "string" || input instanceof URL
+            ? input
+            : input.url,
+          init,
+        ),
+      clientInfo: { name: "jackline-cli", version: "0.0.0" },
+      connectLegacy: async () => {
+        const transport = new StreamableHTTPClientTransport(baseUrl, {
+          fetch: fetchMcp,
+          requestInit: { headers },
+        });
+        const sdkClient = new Client({ name: "jackline-cli", version: "0.0.0" });
+        try {
+          await sdkClient.connect(transport as unknown as Transport);
+        } catch (cause) {
+          await sdkClient.close().catch(() => undefined);
+          await transport.close().catch(() => undefined);
+          throw cause;
+        }
+        return {
+          era: "legacy" as const,
+          listTools: async (params) => listLegacyTools(sdkClient, params),
+          callTool: async (call) =>
+            callLegacyTool(sdkClient, call.name, call.arguments ?? {}),
+          close: async () => {
+            await sdkClient.close().catch(() => undefined);
+            await transport.close().catch(() => undefined);
+          },
+        };
+      },
+    });
+    return { client, close: client.close };
   } catch (cause) {
-    await client.close().catch(() => undefined);
-    await transport.close().catch(() => undefined);
     const detail = cause instanceof Error ? cause.message : String(cause);
     throw new Error(
       `Upstream MCP connection failed for "${server.name}": ${detail}`,
     );
   }
-
-  return {
-    client,
-    close: async () => {
-      await client.close().catch(() => undefined);
-      await transport.close().catch(() => undefined);
-    },
-  };
 }
 
 export async function connectUpstream(
