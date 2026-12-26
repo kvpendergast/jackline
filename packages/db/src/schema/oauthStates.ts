@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   pgTable,
   text,
@@ -39,6 +40,18 @@ export const oauthStates = pgTable(
     ),
     /** Validated https URL to send the user back to after upstream Connect completes. */
     returnTo: text("return_to"),
+    /**
+     * Issuer from validated AS metadata, recorded with PKCE (MCP / RFC 9207).
+     * Compared to the callback `iss` with simple string equality.
+     */
+    expectedIssuer: text("expected_issuer"),
+    /**
+     * True when AS metadata set `authorization_response_iss_parameter_supported`.
+     * Missing callback `iss` is rejected only in that case.
+     */
+    issParameterSupported: boolean("iss_parameter_supported")
+      .notNull()
+      .default(false),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (t) => [index("oauth_states_expires_at_idx").on(t.expiresAt)],

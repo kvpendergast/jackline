@@ -47,6 +47,8 @@ const callbackQuerySchema = z.object({
   state: z.string().optional(),
   error: z.string().optional(),
   error_description: z.string().optional(),
+  /** RFC 9207 issuer identifier; validated against the recorded AS issuer. */
+  iss: z.string().optional(),
 });
 
 export const oauthRoutes = {
