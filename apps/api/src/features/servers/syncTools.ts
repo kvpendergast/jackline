@@ -7,6 +7,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { db, secrets, servers, tools, upstreamAccounts, type Tool } from "@jackline/db";
 import {
   BadRequestError,
+  connectMcpHttpClient,
   JacklineError,
   NotFoundError,
   NotImplementedError,
@@ -15,6 +16,7 @@ import {
   type OAuthSecretLock,
   type PublicTool,
   type SyncToolsResult,
+  type McpListedTool,
   type ToolHttpMethod,
 } from "@jackline/shared";
 import { getSecretBox, secretAad } from "../../lib/secrets/secretBox.js";
@@ -365,16 +367,49 @@ async function syncMcpTools(
     return err(new BadRequestError(`Invalid server baseUrl: ${server.baseUrl}`));
   }
 
-  const transport = new StreamableHTTPClientTransport(baseUrl, {
-    requestInit: {
-      headers: { Authorization: `Bearer ${bearer.value}` },
-    },
-  });
-  const client = new Client({ name: "jackline-api-sync", version: "0.0.0" });
-
-  let listed: { tools: Awaited<ReturnType<Client["listTools"]>>["tools"] };
+  let listed: { tools: McpListedTool[] };
+  let closeClient: (() => Promise<void>) | undefined;
   try {
-    await client.connect(transport as unknown as Transport);
+    const client = await connectMcpHttpClient({
+      url: baseUrl,
+      headers: { Authorization: `Bearer ${bearer.value}` },
+      clientInfo: { name: "jackline-api-sync", version: "0.0.0" },
+      connectLegacy: async () => {
+        const transport = new StreamableHTTPClientTransport(baseUrl, {
+          requestInit: {
+            headers: { Authorization: `Bearer ${bearer.value}` },
+          },
+        });
+        const sdkClient = new Client({
+          name: "jackline-api-sync",
+          version: "0.0.0",
+        });
+        try {
+          await sdkClient.connect(transport as unknown as Transport);
+        } catch (cause) {
+          await sdkClient.close().catch(() => undefined);
+          await transport.close().catch(() => undefined);
+          throw cause;
+        }
+        return {
+          era: "legacy" as const,
+          listTools: async (params) =>
+            sdkClient.listTools(
+              params?.cursor ? { cursor: params.cursor } : undefined,
+            ),
+          callTool: async (call) =>
+            sdkClient.callTool({
+              name: call.name,
+              arguments: call.arguments ?? {},
+            }),
+          close: async () => {
+            await sdkClient.close().catch(() => undefined);
+            await transport.close().catch(() => undefined);
+          },
+        };
+      },
+    });
+    closeClient = client.close;
     listed = {
       tools: await listAllUpstreamTools((cursor) =>
         client.listTools(cursor ? { cursor } : undefined),
@@ -390,8 +425,7 @@ async function syncMcpTools(
       .where(eq(servers.id, server.id));
     return err(new JacklineError("INTERNAL", `Upstream tools/list failed: ${detail}`));
   } finally {
-    await client.close().catch(() => undefined);
-    await transport.close().catch(() => undefined);
+    await closeClient?.().catch(() => undefined);
   }
 
   return upsertImportedTools(

@@ -10,6 +10,7 @@ import {
 import {
   ErrorCode,
   getConfig,
+  handleDualEraMcpHttp,
   JacklineError,
   mcpOauthIssuerUrl,
   publicApiBaseUrl,
@@ -144,21 +145,29 @@ app.use("/mcp", async (c, next) => {
 
 app.all("/mcp", async (c) => {
   const gatewayContext = c.get("gatewayContext");
-  const serverResult = await createJacklineMcpServer(gatewayContext);
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    enableJsonResponse: true,
+  return handleDualEraMcpHttp({
+    request: c.req.raw,
+    serverInfo: { name: "jackline", version: "0.0.0" },
+    capabilities: { tools: {} },
+    cacheScope: "private",
+    handleLegacy: async (request) => {
+      const serverResult = await createJacklineMcpServer(gatewayContext);
+      const transport = new WebStandardStreamableHTTPServerTransport({
+        enableJsonResponse: true,
+      });
+
+      if (serverResult.isErr()) {
+        throw serverResult.error;
+      }
+
+      const server = serverResult.value;
+
+      await server.connect(transport);
+      try {
+        return await transport.handleRequest(request);
+      } finally {
+        await server.close().catch(() => undefined);
+      }
+    },
   });
-
-  if (serverResult.isErr()) {
-    throw serverResult.error;
-  }
-
-  const server = serverResult.value;
-
-  await server.connect(transport);
-  try {
-    return await transport.handleRequest(c.req.raw);
-  } finally {
-    await server.close().catch(() => undefined);
-  }
 });
