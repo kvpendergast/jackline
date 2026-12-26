@@ -43,6 +43,7 @@ import {
   type UpstreamAuthOptions,
   type UpstreamServerRow,
 } from "./upstreamClient.js";
+import { callUpstreamTool } from "./upstreamToolResult.js";
 import {
   listUpstreamAccountsByServer,
   touchUpstreamAccountUsed,
@@ -180,10 +181,11 @@ async function attemptMcpToolCallUntraced(
   };
 
   try {
-    const result = (await connected.value.client.callTool({
-      name: toolName,
-      arguments: args,
-    })) as CallToolResult;
+    const result = await callUpstreamTool(
+      connected.value.client,
+      toolName,
+      args,
+    );
 
     if (result.isError) {
       await touchServerHealth(server.id, "unhealthy");

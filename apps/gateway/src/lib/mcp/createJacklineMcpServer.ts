@@ -13,7 +13,11 @@ import {
 import { writeAuditEvent } from "../audit/writeAuditEvent.js";
 import type { GatewayConnectionContext } from "../auth/types.js";
 import { otelConfig } from "../observability.js";
-import { listAllowedMcpTools } from "../policy/listAllowedTools.js";
+import {
+  advertisedAllowedTool,
+  listAllowedMcpTools,
+} from "../policy/listAllowedTools.js";
+import { advertiseMcpTools } from "./advertiseMcpTools.js";
 import { proxyToolCall } from "./proxyToolCall.js";
 import { throwUpstreamUrlElicitation } from "./upstreamClient.js";
 
@@ -67,9 +71,10 @@ export async function createJacklineMcpServer(
     server.registerTool(
       tool.name,
       {
-        title: tool.name,
+        title: tool.title ?? tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema,
+        ...(tool.annotations ? { annotations: tool.annotations } : {}),
       },
       async (args) =>
         withSpan(otelConfig, {
@@ -161,6 +166,13 @@ export async function createJacklineMcpServer(
             return proxied.value;
           },
         }),
+    );
+  }
+
+  if (result.value.length > 0) {
+    advertiseMcpTools(
+      server,
+      result.value.map((tool) => advertisedAllowedTool(tool)),
     );
   }
 

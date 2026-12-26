@@ -1,5 +1,14 @@
 import type { Logger } from "pino";
-import type { JacklineError } from "@jackline/shared";
+import {
+  asJsonSchemaObject,
+  pickToolAnnotations,
+  pickToolIcons,
+  pickToolTitle,
+  type JacklineError,
+  type McpToolAnnotations,
+  type McpToolIcon,
+} from "@jackline/shared";
+import { z } from "zod";
 import {
   connectUpstream,
   formatUpstreamError,
@@ -7,8 +16,12 @@ import {
 } from "./upstreamClient.js";
 
 export type UpstreamToolMeta = {
+  title?: string | undefined;
   description?: string | undefined;
   inputSchema: unknown;
+  outputSchema?: Record<string, unknown> | undefined;
+  annotations?: McpToolAnnotations | undefined;
+  icons?: McpToolIcon[] | undefined;
 };
 
 type CacheEntry = {
@@ -19,8 +32,54 @@ type CacheEntry = {
 const CACHE_TTL_MS = 60_000;
 const schemaCache = new Map<string, CacheEntry>();
 
+/**
+ * Loose tools/list payload so a single tool with a non-object outputSchema
+ * or extra 2020-12 keywords does not fail the whole catalog fetch.
+ */
+const LooseListToolsResultSchema = z
+  .object({
+    tools: z.array(
+      z
+        .object({
+          name: z.string(),
+          title: z.unknown().optional(),
+          description: z.unknown().optional(),
+          inputSchema: z.unknown().optional(),
+          outputSchema: z.unknown().optional(),
+          annotations: z.unknown().optional(),
+          icons: z.unknown().optional(),
+        })
+        .passthrough(),
+    ),
+  })
+  .passthrough();
+
 function cacheKey(tenantId: string, serverId: string): string {
   return `${tenantId}:${serverId}`;
+}
+
+function metaFromListedTool(tool: {
+  title?: unknown;
+  description?: unknown;
+  inputSchema?: unknown;
+  outputSchema?: unknown;
+  annotations?: unknown;
+  icons?: unknown;
+}): UpstreamToolMeta {
+  const outputSchema = asJsonSchemaObject(tool.outputSchema);
+  const annotations = pickToolAnnotations(tool.annotations);
+  const icons = pickToolIcons(tool.icons);
+  const title = pickToolTitle(tool.title);
+  const description =
+    typeof tool.description === "string" ? tool.description : undefined;
+  return {
+    inputSchema: tool.inputSchema,
+    ...(title ? { title } : {}),
+    ...(description ? { description } : {}),
+    ...(outputSchema ? { outputSchema } : {}),
+    ...(annotations ? { annotations } : {}),
+    ...(icons ? { icons } : {}),
+  };
 }
 
 /**
@@ -60,13 +119,13 @@ export async function fetchUpstreamToolMeta(
   }
 
   try {
-    const listed = await connected.value.client.listTools();
+    const listed = await connected.value.client.request(
+      { method: "tools/list" },
+      LooseListToolsResultSchema,
+    );
     const byName = new Map<string, UpstreamToolMeta>();
     for (const tool of listed.tools) {
-      byName.set(tool.name, {
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-      });
+      byName.set(tool.name, metaFromListedTool(tool));
     }
 
     schemaCache.set(key, {

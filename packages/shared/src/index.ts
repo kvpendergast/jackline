@@ -74,6 +74,18 @@ export {
   formatMcpToolName,
   sanitizeMcpNameSegment,
 } from "./mcp/toolName.js";
+export {
+  DEFAULT_TOOL_INPUT_SCHEMA,
+  advertisedInputSchema,
+  asJsonSchemaObject,
+  pickToolAnnotations,
+  pickToolIcons,
+  pickToolTitle,
+  toListedMcpTool,
+  type AdvertisedMcpTool,
+  type McpToolAnnotations,
+  type McpToolIcon,
+} from "./mcp/advertisedTool.js";
 
 export { escapeHtml } from "./html/escapeHtml.js";
 export {
