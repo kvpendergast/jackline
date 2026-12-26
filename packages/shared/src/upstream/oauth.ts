@@ -932,6 +932,8 @@ const AuthorizationServerMetadataSchema = z.object({
   token_endpoint: z.string().url(),
   registration_endpoint: z.string().url().optional(),
   scopes_supported: z.array(z.string()).optional(),
+  /** RFC 9207 §2.3 — AS includes `iss` on authorization responses. */
+  authorization_response_iss_parameter_supported: z.boolean().optional(),
 });
 
 export type DiscoveredMcpOAuth = {
@@ -941,8 +943,20 @@ export type DiscoveredMcpOAuth = {
   scopesSupported?: string[];
   /** RFC 8707 resource indicator (PRM `resource`, else the MCP URL). */
   resource?: string;
-  /** Issuer the AS metadata was fetched for. */
+  /**
+   * Issuer from the validated AS metadata document when present; otherwise
+   * the issuer identifier used to fetch that document. Recorded with PKCE
+   * state for RFC 9207 `iss` checks — do not normalize before comparison.
+   */
   issuer?: string;
+  /** RFC 9207: true when metadata advertised `iss` on authorization responses. */
+  authorizationResponseIssParameterSupported?: boolean;
+};
+
+/** Issuer + RFC 9207 advertisement recorded with a pending Connect. */
+export type AuthorizationServerIssuerRecord = {
+  issuer: string;
+  authorizationResponseIssParameterSupported: boolean;
 };
 
 export type DiscoverFetch = (
@@ -1116,6 +1130,9 @@ export async function discoverMcpOAuthMetadata(
       if (!parsed.success) continue;
       const scopes =
         hintedScopes ?? prm?.scopes_supported ?? parsed.data.scopes_supported;
+      // Prefer the metadata document's issuer (RFC 8414) so the recorded
+      // value matches what the AS will put in `iss`. Do not strip slashes.
+      const recordedIssuer = parsed.data.issuer ?? issuer;
       return ok({
         authorizationEndpoint: parsed.data.authorization_endpoint,
         tokenEndpoint: parsed.data.token_endpoint,
@@ -1124,7 +1141,9 @@ export async function discoverMcpOAuthMetadata(
           : {}),
         ...(scopes?.length ? { scopesSupported: scopes } : {}),
         resource: prm?.resource ?? base.toString(),
-        issuer,
+        issuer: recordedIssuer,
+        authorizationResponseIssParameterSupported:
+          parsed.data.authorization_response_iss_parameter_supported === true,
       });
     }
   }
@@ -1132,6 +1151,50 @@ export async function discoverMcpOAuthMetadata(
   return err(
     new BadRequestError(
       "Could not discover OAuth authorization server metadata for this MCP URL",
+    ),
+  );
+}
+
+/**
+ * Fetch AS metadata for a classic OAuth authorize URL (catalog / BYO apps)
+ * and return the issuer to record with PKCE state.
+ *
+ * Tries the authorize URL origin as the issuer identifier (RFC 8414 / OIDC
+ * discovery) and path-inserted well-known URLs for the authorize URL itself.
+ */
+export async function discoverAuthorizationServerIssuerFromAuthorizeUrl(
+  authorizeUrl: string,
+  options?: { fetch?: DiscoverFetch },
+): Promise<Result<AuthorizationServerIssuerRecord, JacklineError>> {
+  const doFetch: DiscoverFetch = options?.fetch ?? ((u, i) => fetch(u, i));
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(authorizeUrl);
+  } catch {
+    return err(new BadRequestError("Invalid OAuth authorize URL"));
+  }
+
+  const candidates = [
+    ...authorizationServerMetadataUrls(parsedUrl.origin),
+    wellKnownWithPathInsertion(authorizeUrl, "oauth-authorization-server"),
+    wellKnownWithPathInsertion(authorizeUrl, "openid-configuration"),
+  ];
+
+  for (const url of [...new Set(candidates)]) {
+    const json = await fetchJson(url, doFetch);
+    if (json.isErr()) continue;
+    const parsed = AuthorizationServerMetadataSchema.safeParse(json.value);
+    if (!parsed.success) continue;
+    return ok({
+      issuer: parsed.data.issuer ?? parsedUrl.origin,
+      authorizationResponseIssParameterSupported:
+        parsed.data.authorization_response_iss_parameter_supported === true,
+    });
+  }
+
+  return err(
+    new BadRequestError(
+      "Could not discover OAuth authorization server metadata for this authorize URL",
     ),
   );
 }
