@@ -6,6 +6,7 @@ import {
   resolveOAuthAccessToken,
   type McpHttpSession,
 } from "@jackline/shared";
+import { callLegacyTool, listLegacyTools } from "./upstreamToolResult.js";
 import consola from "consola";
 import type { JacklineConfigServer, JacklinePaths } from "../paths.js";
 import { getSecretPlaintext, putSecret } from "../secrets.js";
@@ -159,13 +160,9 @@ async function openUpstream(
         }
         return {
           era: "legacy" as const,
-          listTools: async (params) =>
-            sdkClient.listTools(params?.cursor ? { cursor: params.cursor } : undefined),
+          listTools: async (params) => listLegacyTools(sdkClient, params),
           callTool: async (call) =>
-            sdkClient.callTool({
-              name: call.name,
-              arguments: call.arguments ?? {},
-            }),
+            callLegacyTool(sdkClient, call.name, call.arguments ?? {}),
           close: async () => {
             await sdkClient.close().catch(() => undefined);
             await transport.close().catch(() => undefined);

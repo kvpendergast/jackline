@@ -39,6 +39,7 @@ import { otelConfig } from "../observability.js";
 import { getSecretBox, secretAad } from "../secretBox.js";
 import type { UpstreamAttemptAuth } from "./authRetry.js";
 import { loadOAuthClientOverrideForServer } from "./oauthAppOverride.js";
+import { callLegacyTool, listLegacyTools } from "./upstreamToolResult.js";
 import { logGoogleTokenInfo } from "./tokenInfoDebug.js";
 import { loadUpstreamAccountEmail } from "./upstreamAccounts.js";
 
@@ -672,13 +673,9 @@ async function openUpstreamUntraced(
         }
         return {
           era: "legacy" as const,
-          listTools: async (params) =>
-            sdkClient.listTools(params?.cursor ? { cursor: params.cursor } : undefined),
+          listTools: async (params) => listLegacyTools(sdkClient, params),
           callTool: async (call) =>
-            sdkClient.callTool({
-              name: call.name,
-              arguments: call.arguments ?? {},
-            }),
+            callLegacyTool(sdkClient, call.name, call.arguments ?? {}),
           close: async () => {
             await sdkClient.close().catch(() => undefined);
             await transport.close().catch(() => undefined);

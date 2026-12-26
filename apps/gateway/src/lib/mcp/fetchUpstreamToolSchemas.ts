@@ -1,5 +1,13 @@
 import type { Logger } from "pino";
-import type { JacklineError } from "@jackline/shared";
+import {
+  asJsonSchemaObject,
+  pickToolAnnotations,
+  pickToolIcons,
+  pickToolTitle,
+  type JacklineError,
+  type McpToolAnnotations,
+  type McpToolIcon,
+} from "@jackline/shared";
 import {
   connectUpstream,
   formatUpstreamError,
@@ -7,8 +15,12 @@ import {
 } from "./upstreamClient.js";
 
 export type UpstreamToolMeta = {
+  title?: string | undefined;
   description?: string | undefined;
   inputSchema: unknown;
+  outputSchema?: Record<string, unknown> | undefined;
+  annotations?: McpToolAnnotations | undefined;
+  icons?: McpToolIcon[] | undefined;
 };
 
 type CacheEntry = {
@@ -21,6 +33,30 @@ const schemaCache = new Map<string, CacheEntry>();
 
 function cacheKey(tenantId: string, serverId: string): string {
   return `${tenantId}:${serverId}`;
+}
+
+function metaFromListedTool(tool: {
+  title?: unknown;
+  description?: unknown;
+  inputSchema?: unknown;
+  outputSchema?: unknown;
+  annotations?: unknown;
+  icons?: unknown;
+}): UpstreamToolMeta {
+  const outputSchema = asJsonSchemaObject(tool.outputSchema);
+  const annotations = pickToolAnnotations(tool.annotations);
+  const icons = pickToolIcons(tool.icons);
+  const title = pickToolTitle(tool.title);
+  const description =
+    typeof tool.description === "string" ? tool.description : undefined;
+  return {
+    inputSchema: tool.inputSchema,
+    ...(title ? { title } : {}),
+    ...(description ? { description } : {}),
+    ...(outputSchema ? { outputSchema } : {}),
+    ...(annotations ? { annotations } : {}),
+    ...(icons ? { icons } : {}),
+  };
 }
 
 /**
@@ -60,14 +96,17 @@ export async function fetchUpstreamToolMeta(
   }
 
   try {
-    const listed = await connected.value.client.listTools();
     const byName = new Map<string, UpstreamToolMeta>();
-    for (const tool of listed.tools) {
-      byName.set(tool.name, {
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-      });
-    }
+    let cursor: string | undefined;
+    do {
+      const listed = await connected.value.client.listTools(
+        cursor ? { cursor } : undefined,
+      );
+      for (const tool of listed.tools) {
+        byName.set(tool.name, metaFromListedTool(tool));
+      }
+      cursor = listed.nextCursor;
+    } while (cursor);
 
     schemaCache.set(key, {
       expiresAt: Date.now() + CACHE_TTL_MS,

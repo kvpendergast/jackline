@@ -1,10 +1,21 @@
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { formatMcpToolName } from "@jackline/shared";
+import {
+  advertisedInputSchema,
+  asJsonSchemaObject,
+  formatMcpToolName,
+  pickToolAnnotations,
+  pickToolIcons,
+  pickToolTitle,
+  toListedMcpTool,
+  type AdvertisedMcpTool,
+} from "@jackline/shared";
 import consola from "consola";
 import type { JacklineConfigServer, JacklinePaths } from "../paths.js";
 import { isToolEnabled } from "../toolPolicy.js";
 import { jsonSchemaToZod } from "./jsonSchemaToZod.js";
+import { callUpstreamTool } from "./upstreamToolResult.js";
 import { connectUpstream } from "./upstream.js";
 
 type ToolTarget = {
@@ -18,20 +29,43 @@ export type PersonalMcpHandle = {
   applyServers: (servers: JacklineConfigServer[]) => Promise<void>;
 };
 
-function toolResultErrorText(result: CallToolResult): string {
-  const parts = result.content
-    .filter((c): c is { type: "text"; text: string } => c.type === "text")
-    .map((c) => c.text.trim())
-    .filter(Boolean);
-  if (parts.length > 0) return parts.join("\n");
-  return "upstream tool returned isError without text content";
-}
-
 function topologyKey(servers: JacklineConfigServer[]): string {
   return servers
     .map((s) => `${s.id}\t${s.name}\t${s.baseUrl}\t${s.authMethod}`)
     .sort()
     .join("\n");
+}
+
+function advertisedFromUpstream(
+  jacklineName: string,
+  upstreamName: string,
+  tool: {
+    name: string;
+    title?: unknown;
+    description?: unknown;
+    inputSchema?: unknown;
+    outputSchema?: unknown;
+    annotations?: unknown;
+    icons?: unknown;
+  },
+): AdvertisedMcpTool {
+  const advertised: AdvertisedMcpTool = {
+    name: jacklineName,
+    description:
+      typeof tool.description === "string" && tool.description.trim()
+        ? tool.description
+        : `${tool.name} from ${upstreamName}`,
+    inputSchema: advertisedInputSchema(tool.inputSchema),
+  };
+  const title = pickToolTitle(tool.title);
+  advertised.title = title ?? jacklineName;
+  const outputSchema = asJsonSchemaObject(tool.outputSchema);
+  if (outputSchema) advertised.outputSchema = outputSchema;
+  const annotations = pickToolAnnotations(tool.annotations);
+  if (annotations) advertised.annotations = annotations;
+  const icons = pickToolIcons(tool.icons);
+  if (icons) advertised.icons = icons;
+  return advertised;
 }
 
 /**
@@ -46,7 +80,17 @@ export async function createPersonalMcpServer(
   const server = new McpServer({ name: "jackline", version: "0.0.0" });
   const targets = new Map<string, ToolTarget>();
   const registered = new Map<string, RegisteredTool>();
+  const advertised = new Map<string, AdvertisedMcpTool>();
   let lastTopology = "";
+
+  const advertiseListedTools = (): void => {
+    if (registered.size === 0) return;
+    server.server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: [...advertised.values()]
+        .filter((tool) => registered.get(tool.name)?.enabled)
+        .map((tool) => toListedMcpTool(tool)),
+    }));
+  };
 
   const callTool = async (
     jacklineName: string,
@@ -72,24 +116,11 @@ export async function createPersonalMcpServer(
     }
 
     try {
-      const result = (await callConnected.client.callTool({
-        name: target.upstreamToolName,
-        arguments: args,
-      })) as CallToolResult;
-
-      if (result.isError) {
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: toolResultErrorText(result),
-            },
-          ],
-          isError: true,
-        };
-      }
-
-      return result;
+      return await callUpstreamTool(
+        callConnected.client,
+        target.upstreamToolName,
+        args,
+      );
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
       return {
@@ -110,8 +141,12 @@ export async function createPersonalMcpServer(
     upstream: JacklineConfigServer,
     tool: {
       name: string;
-      description?: string | undefined;
+      title?: unknown;
+      description?: unknown;
       inputSchema?: unknown;
+      outputSchema?: unknown;
+      annotations?: unknown;
+      icons?: unknown;
     },
   ): string | undefined => {
     const jacklineName = formatMcpToolName(upstream.name, tool.name);
@@ -123,13 +158,15 @@ export async function createPersonalMcpServer(
       server: upstream,
       upstreamToolName: tool.name,
     });
+    const listed = advertisedFromUpstream(jacklineName, upstream.name, tool);
+    advertised.set(jacklineName, listed);
     const handle = server.registerTool(
       jacklineName,
       {
-        title: jacklineName,
-        description:
-          tool.description ?? `${tool.name} from ${upstream.name}`,
+        title: listed.title ?? jacklineName,
         inputSchema: jsonSchemaToZod(tool.inputSchema),
+        ...(listed.description ? { description: listed.description } : {}),
+        ...(listed.annotations ? { annotations: listed.annotations } : {}),
       },
       async (args) => callTool(jacklineName, args as Record<string, unknown>),
     );
@@ -162,10 +199,16 @@ export async function createPersonalMcpServer(
       }
 
       try {
-        const listed = await connected.client.listTools();
-        for (const tool of listed.tools) {
-          registerOne(upstream, tool);
-        }
+        let cursor: string | undefined;
+        do {
+          const listed = await connected.client.listTools(
+            cursor ? { cursor } : undefined,
+          );
+          for (const tool of listed.tools) {
+            registerOne(upstream, tool);
+          }
+          cursor = listed.nextCursor;
+        } while (cursor);
       } catch (cause) {
         const detail = cause instanceof Error ? cause.message : String(cause);
         consola.warn(`tools/list failed for "${upstream.name}": ${detail}`);
@@ -173,6 +216,7 @@ export async function createPersonalMcpServer(
         await connected.close();
       }
     }
+    advertiseListedTools();
   };
 
   const applyPolicyOnly = (upstreams: JacklineConfigServer[]): void => {
@@ -206,6 +250,7 @@ export async function createPersonalMcpServer(
     }
     registered.clear();
     targets.clear();
+    advertised.clear();
     await discover(upstreams);
     lastTopology = nextTopology;
   };

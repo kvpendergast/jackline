@@ -81,6 +81,18 @@ export {
   sanitizeMcpNameSegment,
 } from "./mcp/toolName.js";
 export {
+  DEFAULT_TOOL_INPUT_SCHEMA,
+  advertisedInputSchema,
+  asJsonSchemaObject,
+  pickToolAnnotations,
+  pickToolIcons,
+  pickToolTitle,
+  toListedMcpTool,
+  type AdvertisedMcpTool,
+  type McpToolAnnotations,
+  type McpToolIcon,
+} from "./mcp/advertisedTool.js";
+export {
   MCP_PROTOCOL_2026_07_28,
   MCP_SUPPORTED_PROTOCOL_VERSIONS,
   MCP_ERROR_HEADER_MISMATCH,
