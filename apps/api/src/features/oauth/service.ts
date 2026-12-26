@@ -36,10 +36,12 @@ import {
   registerDynamicOAuthClient,
   SetupError,
   UnauthorizedError,
+  validateAuthorizationResponseIss,
   type StartOauthResult,
 } from "@jackline/shared";
 import { safeFetch } from "../../lib/http/safeFetch.js";
 import { connectAuthorizeQuery } from "./connectAuthorize.js";
+import { recordExpectedIssuer } from "./recordIssuer.js";
 import { originsFromRedirectUris, validateReturnTo } from "./returnTo.js";
 import { getSecretBox, secretAad } from "../../lib/secrets/secretBox.js";
 import { persistOAuthAccount } from "./persistAccount.js";
@@ -285,6 +287,14 @@ async function startConnect(
   if (clientIdResult.isErr()) return err(clientIdResult.error);
   const clientId = clientIdResult.value;
 
+  // MCP / RFC 9207: record the validated AS issuer with PKCE before redirect.
+  const recordedIssuer = await recordExpectedIssuer({
+    kind: server.kind,
+    baseUrl: server.baseUrl,
+    authorizeUrl: oauthAuthorizeUrl,
+    fetch: safeFetch,
+  });
+
   await db.insert(oauthStates).values({
     state,
     codeVerifier: pkce.codeVerifier,
@@ -296,6 +306,8 @@ async function startConnect(
     requestedLabel: options?.label?.trim() || null,
     upstreamAccountId: mode === "reconnect" ? (options?.accountId ?? null) : null,
     returnTo,
+    expectedIssuer: recordedIssuer.expectedIssuer,
+    issParameterSupported: recordedIssuer.issParameterSupported,
     expiresAt: new Date(Date.now() + STATE_TTL_MS),
   });
 
@@ -354,14 +366,20 @@ async function resolveReturnTo(
 
 async function handleCallback(
   log: Logger,
-  input: { code: string | undefined; state: string | undefined },
+  input: {
+    code: string | undefined;
+    state: string | undefined;
+    iss: string | undefined;
+    error: string | undefined;
+    errorDescription: string | undefined;
+  },
 ): Promise<Result<{ redirectTo: string }, JacklineError>> {
   const config = getConfig();
   if (config.isErr()) return err(config.error);
 
   const webOrigin = config.value.WEB_ORIGIN.replace(/\/$/, "");
 
-  if (!input.code || !input.state) {
+  if (!input.state) {
     return err(new BadRequestError("Missing code or state"));
   }
 
@@ -379,6 +397,35 @@ async function handleCallback(
 
   if (pending.expiresAt.getTime() < Date.now()) {
     return err(new BadRequestError("OAuth state expired — try Connect again"));
+  }
+
+  // RFC 9207 / MCP: validate `iss` before acting on the code or AS error.
+  // On mismatch the client MUST NOT display error / error_description.
+  const issCheck = validateAuthorizationResponseIss({
+    recordedIssuer: pending.expectedIssuer,
+    issParameterSupported: pending.issParameterSupported,
+    responseIss: input.iss,
+  });
+  if (issCheck.isErr()) {
+    log.warn(
+      {
+        tenantId: pending.tenantId,
+        userId: pending.userId,
+        serverId: pending.serverId,
+      },
+      "Oauth.services.handleCallback.issRejected",
+    );
+    return err(issCheck.error);
+  }
+
+  if (input.error) {
+    return err(
+      new BadRequestError(input.errorDescription || input.error),
+    );
+  }
+
+  if (!input.code) {
+    return err(new BadRequestError("Missing code or state"));
   }
 
   const [server] = await db
