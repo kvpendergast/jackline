@@ -18,6 +18,7 @@ import { ConnectorLogo } from "@/components/jackline/ConnectorLogo";
 import { Field, FieldSelect } from "@/components/jackline/FormBits";
 import { PageHeader, MonoId } from "@/components/jackline/PageHeader";
 import { KindBadge } from "@/components/jackline/StatusBadge";
+import { formatNegotiatedProtocol } from "@/lib/negotiatedProtocol";
 import { OAuthAppsSection } from "@/components/jackline/OAuthAppsSection";
 import { Button } from "@/components/ui/button";
 import {
@@ -169,13 +170,16 @@ export function ServersPage() {
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">
                 Health
               </TableHead>
+              <TableHead className="font-mono text-[10px] uppercase tracking-wider">
+                Protocol
+              </TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
             {!loading && items.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-muted-foreground">
+                <TableCell colSpan={7} className="text-muted-foreground">
                   No servers yet. Add an upstream MCP server to register tools
                   against.
                 </TableCell>
@@ -238,6 +242,9 @@ export function ServersPage() {
                 </TableCell>
                 <TableCell>
                   <KindBadge kind={row.health} />
+                </TableCell>
+                <TableCell className="font-mono text-[12px] text-muted-foreground">
+                  {formatNegotiatedProtocol(row)}
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">

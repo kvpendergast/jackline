@@ -206,9 +206,16 @@
       "breakpoints": true
     },
     {
+      "idx": 29,
+      "version": "7",
+      "when": 1798378513987,
+      "tag": "0029_mcp_protocol_observability",
+      "breakpoints": true
+    },
+    {
       "idx": 30,
       "version": "7",
-      "when": 1798380626438,
+      "when": 1798383240737,
       "tag": "0030_mcp_legacy_client_capabilities",
       "breakpoints": true
     }

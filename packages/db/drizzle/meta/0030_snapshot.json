@@ -1,6 +1,6 @@
 {
-  "id": "de9f14ed-ec71-497d-a1d2-28a98c90a892",
-  "prevId": "669c6968-e712-4095-96a3-e17c2dae5f30",
+  "id": "93ed88a1-6fc4-4bc2-b246-e6ab14b742ce",
+  "prevId": "8cfc7421-dd2c-499f-b740-2e6d3013ea5e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -699,6 +699,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'unknown'"
+        },
+        "last_negotiated_protocol_version": {
+          "name": "last_negotiated_protocol_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_negotiated_protocol_era": {
+          "name": "last_negotiated_protocol_era",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "connector_key": {
           "name": "connector_key",
@@ -1857,6 +1869,18 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "last_client_protocol_version": {
+          "name": "last_client_protocol_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_client_protocol_era": {
+          "name": "last_client_protocol_era",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -2331,6 +2355,30 @@
         "response_body": {
           "name": "response_body",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_protocol_version": {
+          "name": "client_protocol_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_protocol_era": {
+          "name": "client_protocol_era",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "upstream_protocol_version": {
+          "name": "upstream_protocol_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "upstream_protocol_era": {
+          "name": "upstream_protocol_era",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

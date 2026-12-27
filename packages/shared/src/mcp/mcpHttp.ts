@@ -100,6 +100,41 @@ export function isModernProtocolVersion(version: string | null): boolean {
   return version === MCP_PROTOCOL_2026_07_28;
 }
 
+export type McpProtocolEra = "modern" | "legacy";
+
+export type DownstreamMcpProtocol = {
+  era: McpProtocolEra;
+  protocolVersion: string | null;
+};
+
+function initializeProtocolVersion(body: unknown): string | null {
+  const rows = Array.isArray(body) ? body : [body];
+  for (const row of rows) {
+    if (!isRecord(row) || row["method"] !== "initialize") continue;
+    const params = isRecord(row["params"]) ? row["params"] : undefined;
+    const version = params?.["protocolVersion"];
+    if (typeof version === "string" && version.length > 0) return version;
+  }
+  return null;
+}
+
+/**
+ * Downstream client protocol for a gateway request. Modern era is the
+ * 2026-07-28 header/_meta path; initialize-based clients are legacy.
+ * Does not change negotiation — it only reports what the request declared.
+ */
+export function classifyDownstreamMcpProtocol(
+  headers: Headers,
+  body: unknown,
+): DownstreamMcpProtocol {
+  const hint =
+    requestProtocolVersionHint(headers, body) ?? initializeProtocolVersion(body);
+  if (isModernProtocolVersion(hint)) {
+    return { era: "modern", protocolVersion: hint };
+  }
+  return { era: "legacy", protocolVersion: hint };
+}
+
 export function isSupportedProtocolVersion(version: string): boolean {
   return (MCP_SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(version);
 }

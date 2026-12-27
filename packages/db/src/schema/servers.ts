@@ -47,6 +47,10 @@ export const servers = pgTable(
     kind: serverKindEnum("kind").notNull(),
     status: serverStatusEnum("status").notNull().default("pending"),
     health: serverHealthEnum("health").notNull().default("unknown"),
+    /** Last MCP protocol version negotiated with this upstream. */
+    lastNegotiatedProtocolVersion: text("last_negotiated_protocol_version"),
+    /** Last MCP era negotiated with this upstream (`modern` or `legacy`). */
+    lastNegotiatedProtocolEra: text("last_negotiated_protocol_era"),
     connectorKey: text("connector_key"),
     docsUrl: text("docs_url"),
     /** Upstream OAuth app — authorize endpoint (auth-code Connect). */

@@ -108,6 +108,17 @@ function toPublicAuditEvent(
     requestArgs: includePayloads ? (row.requestArgs ?? null) : null,
     responseBody: includePayloads ? (row.responseBody ?? null) : null,
     createdAt: row.createdAt.toISOString(),
+    clientProtocolVersion: row.clientProtocolVersion,
+    clientProtocolEra:
+      row.clientProtocolEra === "modern" || row.clientProtocolEra === "legacy"
+        ? row.clientProtocolEra
+        : null,
+    upstreamProtocolVersion: row.upstreamProtocolVersion,
+    upstreamProtocolEra:
+      row.upstreamProtocolEra === "modern" ||
+      row.upstreamProtocolEra === "legacy"
+        ? row.upstreamProtocolEra
+        : null,
   };
 }
 

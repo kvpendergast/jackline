@@ -78,7 +78,8 @@ export function createHttpObservabilityMiddleware<
           await next();
         } finally {
           setHttpSpanStatus(c.res.status);
-          log.info(
+          const completedLog = c.get("requestContext")?.log ?? log;
+          completedLog.info(
             {
               status: c.res.status,
               durationMs: Date.now() - started,

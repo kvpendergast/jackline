@@ -44,6 +44,10 @@ export const auditEvents = pgTable(
     requestArgs: jsonb("request_args").$type<unknown>(),
     /** Tool call result or error payload (JSON-safe, may be truncated). */
     responseBody: jsonb("response_body").$type<unknown>(),
+    clientProtocolVersion: text("client_protocol_version"),
+    clientProtocolEra: text("client_protocol_era"),
+    upstreamProtocolVersion: text("upstream_protocol_version"),
+    upstreamProtocolEra: text("upstream_protocol_era"),
   },
   (t) => [
     index("audit_events_tenant_created_idx").on(t.tenantId, t.createdAt),

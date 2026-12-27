@@ -118,6 +118,7 @@ export {
   UPSTREAM_CLIENT_CAPABILITY_HANDLERS,
 } from "./mcp/clientCapabilities.js";
 export {
+  classifyDownstreamMcpProtocol,
   modernRequestHeaders,
   modernRequestMeta,
   clientSupportsFormElicitation,
@@ -125,7 +126,10 @@ export {
   isModernProtocolVersion,
   readModernMeta,
   requestProtocolVersionHint,
+  type DownstreamMcpProtocol,
+  type McpProtocolEra,
 } from "./mcp/mcpHttp.js";
+export { readJsonBody } from "./mcp/jsonRpcHttp.js";
 export {
   MCP_RESULT_TYPE_COMPLETE,
   MCP_RESULT_TYPE_INPUT_REQUIRED,

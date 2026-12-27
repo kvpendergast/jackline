@@ -32,6 +32,10 @@ export const connections = pgTable(
     tenantId: uuid("tenant_id")
       .notNull()
       .references(() => tenants.id, { onDelete: "cascade" }),
+    /** Last MCP protocol version declared by this downstream client. */
+    lastClientProtocolVersion: text("last_client_protocol_version"),
+    /** Last MCP era declared by this downstream client (`modern` or `legacy`). */
+    lastClientProtocolEra: text("last_client_protocol_era"),
   },
   (t) => [
     unique("connections_tenant_client_user_unique").on(

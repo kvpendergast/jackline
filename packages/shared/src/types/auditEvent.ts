@@ -22,6 +22,10 @@ export const PublicAuditEventSchema = z.strictObject({
   requestArgs: z.unknown().nullable(),
   responseBody: z.unknown().nullable(),
   createdAt: z.iso.datetime(),
+  clientProtocolVersion: z.string().nullable(),
+  clientProtocolEra: z.enum(["modern", "legacy"]).nullable(),
+  upstreamProtocolVersion: z.string().nullable(),
+  upstreamProtocolEra: z.enum(["modern", "legacy"]).nullable(),
 });
 
 export type AuditOutcome = z.infer<typeof AuditOutcomeSchema>;
