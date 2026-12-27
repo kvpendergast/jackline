@@ -10,6 +10,7 @@ import {
   readMeta,
   type JsonRpcRequest,
 } from "./mcpProtocol.js";
+import { implementedUpstreamClientCapabilities } from "./clientCapabilities.js";
 
 const BASE64_PREFIX = "=?base64?";
 const BASE64_SUFFIX = "?=";
@@ -188,6 +189,19 @@ export function clientSupportsUrlElicitation(
   return isRecord(elicitation["url"]);
 }
 
+/**
+ * Form elicitation is supported when the client declares `elicitation.form`
+ * or the empty `elicitation: {}` object (2025 clients default empty to form).
+ */
+export function clientSupportsFormElicitation(
+  capabilities: Record<string, unknown>,
+): boolean {
+  const elicitation = capabilities["elicitation"];
+  if (!isRecord(elicitation)) return false;
+  if (isRecord(elicitation["form"])) return true;
+  return Object.keys(elicitation).length === 0;
+}
+
 export function modernRequestHeaders(input: {
   method: string;
   name?: string;
@@ -216,8 +230,10 @@ export function modernRequestMeta(input: {
   return {
     [MCP_META_PROTOCOL_VERSION]: input.protocolVersion ?? MCP_PROTOCOL_2026_07_28,
     [MCP_META_CLIENT_INFO]: input.clientInfo,
-    [MCP_META_CLIENT_CAPABILITIES]: input.clientCapabilities ?? {
-      elicitation: { form: {}, url: {} },
-    },
+    [MCP_META_CLIENT_CAPABILITIES]:
+      input.clientCapabilities ??
+      implementedUpstreamClientCapabilities(
+        input.protocolVersion ?? MCP_PROTOCOL_2026_07_28,
+      ),
   };
 }

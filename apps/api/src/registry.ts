@@ -28,6 +28,7 @@ import { rolesFeature } from "./features/roles/index.js";
 import { secretsFeature } from "./features/secrets/index.js";
 import { serversFeature } from "./features/servers/index.js";
 import { toolsFeature } from "./features/tools/index.js";
+import { toolApprovalsFeature } from "./features/toolApprovals/index.js";
 import { usersFeature } from "./features/users/index.js";
 
 export type { AppSlice, FeatureRoute } from "./lib/feature.js";
@@ -58,6 +59,7 @@ export const tenantV1Features: AppSlice[] = [
   myAccessFeature,
   oauthFeature,
   accessRequestsFeature,
+  toolApprovalsFeature,
   chatFeature,
   platformEmailTenantFeature,
   agentsTenantFeature,

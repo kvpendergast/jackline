@@ -25,10 +25,58 @@ import { writeAuditEvent } from "./lib/audit/writeAuditEvent.js";
 import { requireConnection } from "./lib/auth/requireConnection.js";
 import type { GatewayEnv } from "./lib/auth/types.js";
 import { createJacklineMcpServer } from "./lib/mcp/createJacklineMcpServer.js";
+import {
+  downstreamSupportsFormElicitation,
+  isJsonRpcClientResponse,
+  parseMcpCallContext,
+  runWithMcpCallContext,
+  setActiveMcpCallContext,
+  clearActiveMcpCallContext,
+} from "./lib/mcp/mcpCallContext.js";
+import { restoreClientCapabilities } from "./lib/mcp/restoreClientCapabilities.js";
 import { requestMiddleware } from "./lib/observability.js";
 import { getQuotaLimiter } from "./lib/quotas.js";
 
 export const app = new Hono<GatewayEnv>();
+
+type InflightTransport = {
+  transport: WebStandardStreamableHTTPServerTransport;
+};
+
+const inflightByConnection = new Map<string, InflightTransport>();
+
+function closeServerWhenStreamEnds(
+  response: Response,
+  connectionId: string,
+  server: { close: () => Promise<void> },
+): Response {
+  const body = response.body;
+  if (!body) return response;
+  const reader = body.getReader();
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        controller.close();
+        inflightByConnection.delete(connectionId);
+        clearActiveMcpCallContext(connectionId);
+        await server.close().catch(() => undefined);
+        return;
+      }
+      controller.enqueue(value);
+    },
+    async cancel() {
+      inflightByConnection.delete(connectionId);
+      clearActiveMcpCallContext(connectionId);
+      await server.close().catch(() => undefined);
+    },
+  });
+  return new Response(stream, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
 
 app.onError((err, c) => {
   if (err instanceof RateLimitedError) {
@@ -145,29 +193,88 @@ app.use("/mcp", async (c, next) => {
 
 app.all("/mcp", async (c) => {
   const gatewayContext = c.get("gatewayContext");
-  return handleDualEraMcpHttp({
-    request: c.req.raw,
-    serverInfo: { name: "jackline", version: "0.0.0" },
-    capabilities: { tools: {} },
-    cacheScope: "private",
-    handleLegacy: async (request) => {
-      const serverResult = await createJacklineMcpServer(gatewayContext);
-      const transport = new WebStandardStreamableHTTPServerTransport({
-        enableJsonResponse: true,
-      });
+  const raw = c.req.raw;
+  let body: unknown = undefined;
+  if (raw.method === "POST") {
+    try {
+      body = await raw.clone().json();
+    } catch {
+      body = undefined;
+    }
+  }
 
-      if (serverResult.isErr()) {
-        throw serverResult.error;
-      }
+  if (isJsonRpcClientResponse(body)) {
+    const live = inflightByConnection.get(gatewayContext.connection.id);
+    if (live) {
+      // Stateless transports reject a second handleRequest. Deliver the
+      // elicitation result onto the in-flight tools/call stream instead.
+      live.transport.onmessage?.(
+        body as Parameters<NonNullable<typeof live.transport.onmessage>>[0],
+      );
+      return new Response(null, { status: 202 });
+    }
+  }
 
-      const server = serverResult.value;
-
-      await server.connect(transport);
-      try {
-        return await transport.handleRequest(request);
-      } finally {
-        await server.close().catch(() => undefined);
-      }
-    },
+  const callContext = parseMcpCallContext({
+    headers: raw.headers,
+    body,
+    connectionId: gatewayContext.connection.id,
   });
+
+  setActiveMcpCallContext(gatewayContext.connection.id, callContext);
+  return runWithMcpCallContext(callContext, () =>
+    handleDualEraMcpHttp({
+      request: raw,
+      serverInfo: { name: "jackline", version: "0.0.0" },
+      capabilities: { tools: {} },
+      cacheScope: "private",
+      handleLegacy: async (request) => {
+        const serverResult = await createJacklineMcpServer(gatewayContext);
+        const wantsElicitationStream =
+          callContext.era === "legacy" &&
+          callContext.method === "tools/call" &&
+          downstreamSupportsFormElicitation(callContext);
+        const transport = new WebStandardStreamableHTTPServerTransport({
+          enableJsonResponse: !wantsElicitationStream,
+        });
+
+        if (serverResult.isErr()) {
+          throw serverResult.error;
+        }
+
+        const server = serverResult.value;
+        restoreClientCapabilities(server, callContext.clientCapabilities);
+
+        await server.connect(transport);
+        if (wantsElicitationStream) {
+          inflightByConnection.set(gatewayContext.connection.id, { transport });
+        }
+        try {
+          const response = await transport.handleRequest(request);
+          if (!wantsElicitationStream || !response.body) {
+            if (wantsElicitationStream) {
+              inflightByConnection.delete(gatewayContext.connection.id);
+            }
+            clearActiveMcpCallContext(gatewayContext.connection.id);
+            await server.close().catch(() => undefined);
+            return response;
+          }
+          // SSE handleRequest returns as soon as the stream starts. Keep the
+          // server alive until the client finishes elicitation and the stream ends.
+          return closeServerWhenStreamEnds(
+            response,
+            gatewayContext.connection.id,
+            server,
+          );
+        } catch (cause) {
+          if (wantsElicitationStream) {
+            inflightByConnection.delete(gatewayContext.connection.id);
+          }
+          clearActiveMcpCallContext(gatewayContext.connection.id);
+          await server.close().catch(() => undefined);
+          throw cause;
+        }
+      },
+    }),
+  );
 });
