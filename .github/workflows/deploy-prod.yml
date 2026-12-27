@@ -199,16 +199,18 @@ jobs:
           echo "VM and Cloud SQL outputs loaded"
           ci_phase_end
 
-          ci_phase_begin cloudsql-backup
+          BACKUP_OP_FILE=""
           if [[ -n "${CLOUD_SQL_INSTANCE}" ]]; then
+            BACKUP_OP_FILE="$(mktemp)"
+            ci_phase_begin cloudsql-backup-start
             CLOUD_SQL_INSTANCE_NAME="${CLOUD_SQL_INSTANCE}" \
               GIT_SHA="${DEPLOY_SHA}" \
-              JACKLINE_CLOUDSQL_ON_DEMAND_KEEP="${{ vars.JACKLINE_CLOUDSQL_ON_DEMAND_KEEP || '7' }}" \
-              bash "${GITHUB_WORKSPACE}/deploy/scripts/ci-cloudsql-backup.sh"
+              BACKUP_OP_FILE="${BACKUP_OP_FILE}" \
+              bash "${GITHUB_WORKSPACE}/deploy/scripts/ci-cloudsql-backup.sh" start
+            ci_phase_end
           else
             echo "Cloud SQL instance output missing — skipping on-demand backup (pre-cloud-sql stack?)"
           fi
-          ci_phase_end
 
           ci_phase_begin wait-running
           echo "Waiting for instance to reach RUNNING..."
@@ -229,11 +231,6 @@ jobs:
           done
           ci_phase_end
 
-          # Startup script bootstraps on first create; give it a head start before compose rebuild.
-          ci_phase_begin sleep-startup-head-start
-          sleep 30
-          ci_phase_end
-
           # OS Login ignores metadata SSH keys. Register an RSA key on the deploy SA profile
           # (ed25519 is not reliably accepted; auto keygen races OS Login propagation).
           ci_phase_begin os-login-key
@@ -244,7 +241,6 @@ jobs:
             ssh-keygen -q -t rsa -b 3072 -f "${KEY}" -N "" -C "github-actions-jackline-deploy"
           fi
           gcloud compute os-login ssh-keys add --key-file="${KEY}.pub" --ttl=3600 --quiet >/dev/null
-          sleep 15
           ci_phase_end
 
           # Pin images to the commit Publish images built (sha-<short> tag).
@@ -297,6 +293,32 @@ jobs:
             done
           }
 
+          # Replace the old fixed sleeps (30s head-start + 15s OS Login) with
+          # bounded SSH/IAP polling. Same 45s budget; a ready VM proceeds immediately.
+          ci_phase_begin ssh-ready
+          ssh_ready=0
+          ssh_ready_start=$SECONDS
+          ssh_ready_delay=1
+          while true; do
+            if "${SSH[@]}" --command="true"; then
+              ssh_ready=1
+              break
+            fi
+            if (( SECONDS - ssh_ready_start >= 45 )); then
+              break
+            fi
+            echo "SSH/IAP not ready yet; retrying in ${ssh_ready_delay}s..."
+            sleep "${ssh_ready_delay}"
+            if (( ssh_ready_delay < 4 )); then
+              ssh_ready_delay=$((ssh_ready_delay + 1))
+            fi
+          done
+          if [[ "${ssh_ready}" -ne 1 ]]; then
+            echo "SSH/IAP not ready after 45s" >&2
+            exit 1
+          fi
+          ci_phase_end
+
           # Time the IAP/SSH connect itself from the runner, including retries.
           ci_phase_begin ssh-connect
           retry_iap "${SSH[@]}" --command="true"
@@ -316,13 +338,37 @@ jobs:
           ci_phase_end
           shred -u "${ENV_FILE}" "${TOKEN_FILE}" 2>/dev/null || rm -f "${ENV_FILE}" "${TOKEN_FILE}"
 
-          ci_phase_begin ssh-remote-deploy
+          # Pull while the Cloud SQL backup is still running. Do not retry this
+          # SSH: a failed pull must not be replayed blindly.
+          ci_phase_begin ssh-remote-deploy-pull
           "${SSH[@]}" --command="sudo \
             GIT_SHA='${DEPLOY_SHA}' \
             GIT_REPO='${JACKLINE_GIT_REPO}' \
             GIT_REF='${JACKLINE_GIT_REF:-main}' \
             ENV_PROD_SRC=/tmp/jackline.env.prod \
             GITHUB_TOKEN_FILE=/tmp/jackline-gh-token \
+            JACKLINE_DEPLOY_STAGE=pull \
+            bash /tmp/remote-deploy.sh"
+          ci_phase_end
+
+          if [[ -n "${CLOUD_SQL_INSTANCE}" ]]; then
+            ci_phase_begin cloudsql-backup-wait
+            CLOUD_SQL_INSTANCE_NAME="${CLOUD_SQL_INSTANCE}" \
+              GIT_SHA="${DEPLOY_SHA}" \
+              JACKLINE_CLOUDSQL_ON_DEMAND_KEEP="${{ vars.JACKLINE_CLOUDSQL_ON_DEMAND_KEEP || '7' }}" \
+              BACKUP_OP_FILE="${BACKUP_OP_FILE}" \
+              bash "${GITHUB_WORKSPACE}/deploy/scripts/ci-cloudsql-backup.sh" wait
+            ci_phase_end
+            rm -f "${BACKUP_OP_FILE}"
+          fi
+
+          ci_phase_begin ssh-remote-deploy-roll
+          "${SSH[@]}" --command="sudo \
+            GIT_SHA='${DEPLOY_SHA}' \
+            GIT_REPO='${JACKLINE_GIT_REPO}' \
+            GIT_REF='${JACKLINE_GIT_REF:-main}' \
+            GITHUB_TOKEN_FILE=/tmp/jackline-gh-token \
+            JACKLINE_DEPLOY_STAGE=roll \
             bash /tmp/remote-deploy.sh"
           ci_phase_end
 

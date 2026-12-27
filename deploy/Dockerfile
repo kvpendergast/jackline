@@ -47,7 +47,7 @@ FROM node-runtime AS api
 ENV NODE_ENV=production
 ENV API_HOST=0.0.0.0
 EXPOSE 8080
-HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=12 \
+HEALTHCHECK --interval=2s --timeout=3s --start-period=60s --start-interval=2s --retries=60 \
   CMD curl -fsS "http://127.0.0.1:${API_PORT:-8080}/health" || exit 1
 CMD ["pnpm", "--filter", "@jackline/api", "start"]
 
@@ -56,7 +56,7 @@ FROM node-runtime AS gateway
 ENV NODE_ENV=production
 ENV GATEWAY_HOST=0.0.0.0
 EXPOSE 8081
-HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=12 \
+HEALTHCHECK --interval=2s --timeout=3s --start-period=60s --start-interval=2s --retries=60 \
   CMD curl -fsS "http://127.0.0.1:${GATEWAY_PORT:-8081}/health" || exit 1
 CMD ["pnpm", "--filter", "@jackline/gateway", "start"]
 
