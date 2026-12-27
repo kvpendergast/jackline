@@ -67,7 +67,9 @@ Toward downstream hosts, Jackline advertises **server** capabilities for tools (
 
 ## Observability
 
-**Planned:** gateway logs do not yet record the negotiated MCP protocol version on each request. Request-complete lines today include `requestId`, route, method, status, and duration. Adding the revision used on that request (downstream hop, and the upstream hop when a tool call opens a server) is planned so operators can see which era a client or server actually used.
+Gateway MCP request logs include `clientProtocolVersion` and `clientProtocolEra` (`modern` or `legacy`). Tool-call logs and audit events also record `upstreamProtocolVersion`, `upstreamProtocolEra`, and `serverId`.
+
+The last client version is stored on the connection. The last negotiated upstream version is stored on the server. In the admin UI, the Servers table shows that upstream protocol, and connection detail shows the last client MCP version.
 
 ## Version support policy
 
