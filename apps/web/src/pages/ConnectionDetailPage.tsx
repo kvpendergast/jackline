@@ -345,6 +345,15 @@ export function ConnectionDetailPage() {
         />
         <p className="mt-2 text-xs text-muted-foreground">
           Last used: <LastUsed at={detail.lastUsedAt} />
+          {detail.lastClientProtocolVersion ? (
+            <>
+              {" · "}
+              MCP {detail.lastClientProtocolVersion}
+              {detail.lastClientProtocolEra
+                ? ` (${detail.lastClientProtocolEra})`
+                : ""}
+            </>
+          ) : null}
           {detail.lastUsedAt && detail.lastAllowedAt !== detail.lastUsedAt ? (
             <>
               {" · "}last allowed call: <LastUsed at={detail.lastAllowedAt} />

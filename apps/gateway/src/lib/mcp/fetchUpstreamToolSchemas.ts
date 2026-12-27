@@ -114,7 +114,12 @@ export async function fetchUpstreamToolMeta(
     });
 
     log.debug(
-      { serverId, toolCount: byName.size },
+      {
+        serverId,
+        toolCount: byName.size,
+        upstreamProtocolVersion: connected.value.client.protocolVersion,
+        upstreamProtocolEra: connected.value.client.era,
+      },
       "fetchUpstreamToolMeta ok",
     );
     return byName;

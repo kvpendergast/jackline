@@ -133,6 +133,12 @@ function toPublicConnection(
     tenantId: row.tenantId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    lastClientProtocolVersion: row.lastClientProtocolVersion,
+    lastClientProtocolEra:
+      row.lastClientProtocolEra === "modern" ||
+      row.lastClientProtocolEra === "legacy"
+        ? row.lastClientProtocolEra
+        : null,
   };
 }
 

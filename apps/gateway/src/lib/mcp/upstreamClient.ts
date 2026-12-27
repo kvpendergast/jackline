@@ -42,6 +42,7 @@ import { loadOAuthClientOverrideForServer } from "./oauthAppOverride.js";
 import { callLegacyTool, listLegacyTools } from "./upstreamToolResult.js";
 import { logGoogleTokenInfo } from "./tokenInfoDebug.js";
 import { loadUpstreamAccountEmail } from "./upstreamAccounts.js";
+import { recordServerNegotiatedProtocol } from "./protocolObservability.js";
 
 export type UpstreamServerRow = {
   id: string;
@@ -673,6 +674,7 @@ async function openUpstreamUntraced(
         }
         return {
           era: "legacy" as const,
+          protocolVersion: transport.protocolVersion ?? "2025-11-25",
           listTools: async (params) => listLegacyTools(sdkClient, params),
           callTool: async (call) =>
             callLegacyTool(sdkClient, call.name, call.arguments ?? {}),
@@ -735,7 +737,16 @@ export async function connectUpstream(
   if (resolved.isErr()) return err(resolved.error);
 
   const first = withAuth(await openUpstream(server, resolved.value.headers), resolved.value);
-  if (first.isOk()) return first;
+  if (first.isOk()) {
+    await recordServerNegotiatedProtocol(
+      log,
+      tenantId,
+      server.id,
+      first.value.client.protocolVersion,
+      first.value.client.era,
+    );
+    return first;
+  }
 
   if (
     options?.forceRefresh ||
@@ -772,6 +783,15 @@ export async function connectUpstream(
   }
 
   const second = withAuth(await openUpstream(server, refreshed.value.headers), refreshed.value);
+  if (second.isOk()) {
+    await recordServerNegotiatedProtocol(
+      log,
+      tenantId,
+      server.id,
+      second.value.client.protocolVersion,
+      second.value.client.era,
+    );
+  }
   if (second.isErr() && isInvalidUpstreamTokenError(second.error.message)) {
     log.warn(
       {
