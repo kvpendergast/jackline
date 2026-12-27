@@ -21,7 +21,7 @@ Jackline sits between an agent host (Cursor, Grok, Claude, …) and upstream MCP
    - **Personal** → MCP URL elicitation `-32042` with `error.data.elicitations[0].url` = `{WEB}/my-access?server=…`
    - **Shared** → tool `isError` text asking an admin to rotate the server credential
 
-Clients that support [URL mode elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation) should open that URL (with user consent), wait for reconnect, then **retry the original tool**. Clients that only surface the error text should still show the My Access link from the message.
+Clients that support [URL mode elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation) should open that URL (with user consent), wait for reconnect, then **retry the original tool**. Clients that only surface the error text should still show the My Access link from the message. Protocol revisions and capability advertisement are described in [Protocol support](/protocol-support).
 
 ### Returning to the host after reconnect
 

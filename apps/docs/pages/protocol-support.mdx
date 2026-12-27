@@ -1,0 +1,78 @@
+---
+title: Protocol support
+---
+
+Jackline speaks MCP as both a **server** (to Cursor, Claude Code, and other hosts) and a **client** (to upstream MCP servers). Those two hops negotiate independently: a host can use one revision while Jackline talks to an upstream on another.
+
+The revision list below is the set Jackline currently accepts. Source of truth: `packages/shared/src/mcp/mcpProtocol.ts`.
+
+## Supported revisions
+
+| Revision | Role |
+| --- | --- |
+| `2026-07-28` | Current. Per-request `_meta` (`io.modelcontextprotocol/protocolVersion`, client capabilities) plus `MCP-Protocol-Version` / `Mcp-Method` headers. `server/discover` replaces the initialize handshake. |
+| `2025-11-25` | Legacy. `initialize` handshake. |
+| `2025-06-18` | Legacy. `initialize` handshake. |
+| `2025-03-26` | Legacy. `initialize` handshake. |
+| `2024-11-05` | Legacy. `initialize` handshake. |
+| `2024-10-07` | Legacy. `initialize` handshake. Also listed in the official MCP TypeScript SDK v1 support set. |
+
+Jackline is **dual-era**. Downstream clients may use either:
+
+1. **2026-07-28 per-request style** — each request carries protocol version and client capabilities in `_meta`. Jackline answers `server/discover` with the supported revision list.
+2. **Legacy `initialize` handshake** — used by `2025-11-25` and earlier clients. The handshake is unchanged from the Streamable HTTP transport those clients already speak.
+
+An unsupported version on a 2026-07-28 request returns HTTP 400 and JSON-RPC `-32022`, with `supported` and `requested` in the error data.
+
+## Downstream negotiation
+
+When a host connects to Jackline `/mcp`:
+
+- A **2026-07-28** client sends the version on every request. Jackline uses that revision for the hop if it is supported.
+- A **legacy** client proposes a version in `initialize`. If Jackline supports that revision, the initialize result echoes it. If the client proposes a revision Jackline does not support, the initialize result uses `2025-11-25`.
+
+`server/discover` advertises every revision in the table above.
+
+## Upstream negotiation
+
+When Jackline opens an upstream MCP server (gateway proxy, API tool sync, or the CLI), it asks that server which revisions it supports and then uses the newest revision both sides can speak:
+
+1. Probe with `server/discover` using a `2026-07-28` request (`packages/shared/src/mcp/modernClient.ts`).
+2. If the discover result lists `2026-07-28` in `supportedVersions`, or the server returns `-32022` with `2026-07-28` in `supported`, Jackline stays on **2026-07-28** for that upstream.
+3. Otherwise Jackline falls back to the **`initialize` handshake** via the official MCP TypeScript SDK. The client offers `2025-11-25` and continues with the revision the server returns, as long as that revision is in the SDK support set (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, `2024-10-07`).
+
+HTTP 401 / 403 on the probe is treated as an authorization failure. HTTP 5xx fails the connect. A 400 / 404 / 405 without a recognized 2026-07-28 error is treated as a legacy server.
+
+The 2026-07-28 transport is used only when the upstream supports `2026-07-28`. If discover succeeds but omits that revision, the client falls back to `initialize`.
+
+## Capabilities
+
+Jackline advertises only the **client** capabilities it has implemented end to end for the negotiated revision.
+
+On the **legacy** `initialize` path, the SDK client is constructed with no extra capabilities, so Jackline does not claim elicitation, sampling, or roots toward the upstream.
+
+On the **2026-07-28** path, each request carries `clientCapabilities` in `_meta`.
+
+**Known issue:** Jackline currently advertises `elicitation: { form: {}, url: {} }` to 2026-07-28 upstreams before form-elicitation passthrough is implemented. An upstream `input_required` result is surfaced as a tool error (`Upstream MCP server requires additional input`) rather than being forwarded to the host. A fix is in progress so advertised capabilities match what Jackline can actually complete.
+
+URL elicitation **from Jackline to the host** (My Access reconnect) is implemented: legacy clients receive `-32042`; 2026-07-28 clients that declared `elicitation.url` receive `input_required`. See [Harness re-auth](/harness-reauth).
+
+Toward downstream hosts, Jackline advertises **server** capabilities for tools (`tools` on the gateway; the CLI also sets `listChanged`).
+
+## Observability
+
+**Planned:** gateway logs do not yet record the negotiated MCP protocol version on each request. Request-complete lines today include `requestId`, route, method, status, and duration. Adding the revision used on that request (downstream hop, and the upstream hop when a tool call opens a server) is planned so operators can see which era a client or server actually used.
+
+## Version support policy
+
+Jackline supports the **current** MCP revision plus the **three previous** revisions.
+
+A revision is dropped only when all of the following are true:
+
+1. No connected upstream server or downstream client negotiated it in the last **30 days**.
+2. The official MCP TypeScript SDK has dropped or deprecated it.
+3. A release-notes entry announces the removal **one release in advance**.
+
+**Planned:** CI should exercise each supported revision (downstream handshake or per-request path, and upstream negotiation). Current automated coverage includes `2026-07-28` (`server/discover`, headers, unsupported-version errors), legacy `initialize` at `2025-11-25` and `2024-11-05`, a 2026-07-28-only upstream, and a legacy initialize upstream. The remaining supported revisions are not yet each given a dedicated CI case.
+
+Until a revision is removed under the policy above, it stays in the supported list even if it falls outside the current-plus-three window. `2024-11-05` and `2024-10-07` are in that category today.
