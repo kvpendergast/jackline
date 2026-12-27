@@ -294,8 +294,9 @@
               "role": {
                 "type": "string",
                 "enum": [
-                  "full_admin",
-                  "delegated_admin",
+                  "owner",
+                  "admin",
+                  "team_admin",
                   "member"
                 ]
               },
@@ -591,8 +592,9 @@
           "role": {
             "type": "string",
             "enum": [
-              "full_admin",
-              "delegated_admin",
+              "owner",
+              "admin",
+              "team_admin",
               "member"
             ]
           },
@@ -656,8 +658,9 @@
               "role": {
                 "type": "string",
                 "enum": [
-                  "full_admin",
-                  "delegated_admin",
+                  "owner",
+                  "admin",
+                  "team_admin",
                   "member"
                 ]
               },
@@ -922,6 +925,7 @@
                     },
                     "email": {
                       "type": "string",
+                      "nullable": true,
                       "format": "email"
                     },
                     "name": {
@@ -983,6 +987,7 @@
               },
               "email": {
                 "type": "string",
+                "nullable": true,
                 "format": "email"
               },
               "name": {
@@ -1667,6 +1672,11 @@
               "updated": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "removed": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 0
               },
               "tools": {
                 "type": "array",
@@ -2594,8 +2604,9 @@
                     "apiRole": {
                       "type": "string",
                       "enum": [
-                        "full_admin",
-                        "delegated_admin",
+                        "owner",
+                        "admin",
+                        "team_admin",
                         "member"
                       ]
                     },
@@ -2733,8 +2744,9 @@
               "apiRole": {
                 "type": "string",
                 "enum": [
-                  "full_admin",
-                  "delegated_admin",
+                  "owner",
+                  "admin",
+                  "team_admin",
                   "member"
                 ]
               },
@@ -2834,6 +2846,23 @@
               "service"
             ]
           },
+          "apiRole": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "team_admin",
+              "member",
+              "full_admin",
+              "delegated_admin"
+            ]
+          },
+          "apiTeam": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 100
+          },
           "ownerUserId": {
             "type": "string",
             "nullable": true,
@@ -2851,7 +2880,8 @@
         },
         "required": [
           "name",
-          "kind"
+          "kind",
+          "apiRole"
         ],
         "additionalProperties": false
       },
@@ -2872,15 +2902,19 @@
           "apiRole": {
             "type": "string",
             "enum": [
+              "owner",
+              "admin",
+              "team_admin",
+              "member",
               "full_admin",
-              "delegated_admin",
-              "member"
+              "delegated_admin"
             ]
           },
           "apiTeam": {
             "type": "string",
             "nullable": true,
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 100
           }
         },
         "additionalProperties": false
@@ -2912,8 +2946,9 @@
               "apiRole": {
                 "type": "string",
                 "enum": [
-                  "full_admin",
-                  "delegated_admin",
+                  "owner",
+                  "admin",
+                  "team_admin",
                   "member"
                 ]
               },
@@ -2944,15 +2979,19 @@
           "apiRole": {
             "type": "string",
             "enum": [
+              "owner",
+              "admin",
+              "team_admin",
+              "member",
               "full_admin",
-              "delegated_admin",
-              "member"
+              "delegated_admin"
             ]
           },
           "apiTeam": {
             "type": "string",
             "nullable": true,
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 100
           }
         },
         "additionalProperties": false
@@ -3006,26 +3045,14 @@
                       "format": "date-time"
                     },
                     "lastUsedAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                      "type": "string",
+                      "nullable": true,
+                      "format": "date-time"
                     },
                     "lastAllowedAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                      "type": "string",
+                      "nullable": true,
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -3103,6 +3130,16 @@
                 "type": "string",
                 "format": "date-time"
               },
+              "lastUsedAt": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
+              },
+              "lastAllowedAt": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
+              },
               "roleIds": {
                 "type": "array",
                 "items": {
@@ -3134,28 +3171,6 @@
                   "additionalProperties": false
                 }
               },
-              "lastUsedAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "lastAllowedAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "mcpUrl": {
                 "type": "string",
                 "format": "uri"
@@ -3169,10 +3184,10 @@
               "tenantId",
               "createdAt",
               "updatedAt",
-              "roleIds",
-              "toolOverrides",
               "lastUsedAt",
               "lastAllowedAt",
+              "roleIds",
+              "toolOverrides",
               "mcpUrl"
             ],
             "additionalProperties": false
@@ -3498,26 +3513,14 @@
                 "format": "date-time"
               },
               "lastUsedAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
               },
               "lastAllowedAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
               }
             },
             "required": [
@@ -4393,8 +4396,9 @@
               "autoJoinRole": {
                 "type": "string",
                 "enum": [
-                  "full_admin",
-                  "delegated_admin",
+                  "owner",
+                  "admin",
+                  "team_admin",
                   "member"
                 ]
               },
@@ -4506,8 +4510,9 @@
                     "role": {
                       "type": "string",
                       "enum": [
-                        "full_admin",
-                        "delegated_admin",
+                        "owner",
+                        "admin",
+                        "team_admin",
                         "member"
                       ]
                     },
@@ -4594,8 +4599,9 @@
                   "role": {
                     "type": "string",
                     "enum": [
-                      "full_admin",
-                      "delegated_admin",
+                      "owner",
+                      "admin",
+                      "team_admin",
                       "member"
                     ]
                   },
@@ -4715,6 +4721,135 @@
         "required": [
           "success",
           "data"
+        ],
+        "additionalProperties": false
+      },
+      "MemberResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/PublicMember"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "PublicMember": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "team_admin",
+              "member"
+            ]
+          },
+          "team": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "membershipId",
+          "userId",
+          "role",
+          "team"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateMemberRoleBody": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "team_admin",
+              "member",
+              "full_admin",
+              "delegated_admin"
+            ]
+          },
+          "team": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "RemovedMemberResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/RemovedMember"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "RemovedMember": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "connectionsDisabled": {
+            "type": "integer"
+          },
+          "gatewayTokensRevoked": {
+            "type": "integer"
+          },
+          "oauthTokensRevoked": {
+            "type": "integer"
+          },
+          "sessionsEnded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "membershipId",
+          "userId",
+          "connectionsDisabled",
+          "gatewayTokensRevoked",
+          "oauthTokensRevoked",
+          "sessionsEnded"
         ],
         "additionalProperties": false
       },
@@ -5485,6 +5620,200 @@
               "href",
               "readAt",
               "meta",
+              "tenantId",
+              "createdAt",
+              "updatedAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "ToolApprovalListResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "approved",
+                        "declined",
+                        "consumed",
+                        "expired"
+                      ]
+                    },
+                    "serverId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "toolId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "requestedSchema": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "nullable": true
+                      }
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "decidedAt": {
+                      "type": "string",
+                      "nullable": true,
+                      "format": "date-time"
+                    },
+                    "tenantId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "serverId",
+                    "toolId",
+                    "toolName",
+                    "message",
+                    "requestedSchema",
+                    "expiresAt",
+                    "decidedAt",
+                    "tenantId",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "items"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "ToolApprovalResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "approved",
+                  "declined",
+                  "consumed",
+                  "expired"
+                ]
+              },
+              "serverId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "toolId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "requestedSchema": {
+                "type": "object",
+                "additionalProperties": {
+                  "nullable": true
+                }
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "decidedAt": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
+              },
+              "tenantId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "serverId",
+              "toolId",
+              "toolName",
+              "message",
+              "requestedSchema",
+              "expiresAt",
+              "decidedAt",
               "tenantId",
               "createdAt",
               "updatedAt"
@@ -10442,6 +10771,7 @@
           "Clients"
         ],
         "summary": "Create a client (members: own interactive; admins: any)",
+        "description": "apiRole is required and must be a role the caller can grant (`canAssignRole`). There is no default.",
         "parameters": [
           {
             "schema": {
@@ -11500,7 +11830,7 @@
         "tags": [
           "Connections"
         ],
-        "summary": "Update connection status",
+        "summary": "Update connection status (admin only)",
         "parameters": [
           {
             "schema": {
@@ -13310,6 +13640,7 @@
           "Audit"
         ],
         "summary": "List gateway audit events for the active tenant",
+        "description": "Admins see the tenant (delegated admins: their team); members see only their own events, without captured payloads.",
         "parameters": [
           {
             "schema": {
@@ -13686,9 +14017,12 @@
                   "autoJoinRole": {
                     "type": "string",
                     "enum": [
+                      "owner",
+                      "admin",
+                      "team_admin",
+                      "member",
                       "full_admin",
-                      "delegated_admin",
-                      "member"
+                      "delegated_admin"
                     ]
                   },
                   "scimEnabled": {
@@ -13934,9 +14268,12 @@
                   "role": {
                     "type": "string",
                     "enum": [
+                      "owner",
+                      "admin",
+                      "team_admin",
+                      "member",
                       "full_admin",
-                      "delegated_admin",
-                      "member"
+                      "delegated_admin"
                     ]
                   },
                   "team": {
@@ -14061,6 +14398,202 @@
           },
           "403": {
             "description": "Not a member or insufficient role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/members/{membershipId}": {
+      "patch": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Change a member's role",
+        "description": "Nobody can grant a role above their own, change their own role, or demote the last owner. Team admins act only on members of their team.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "membershipId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "00000000-0000-4000-8000-000000000000",
+              "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set)."
+            },
+            "required": false,
+            "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set).",
+            "name": "x-jackline-tenant-id",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemberRoleBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated membership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation or missing tenant header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member or insufficient role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Membership not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Remove a member from the organization",
+        "description": "Disables the member's connections, revokes their gateway and OAuth tokens, and ends their sessions when they belong to no other organization. Cannot remove yourself or the last owner.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "membershipId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "00000000-0000-4000-8000-000000000000",
+              "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set)."
+            },
+            "required": false,
+            "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set).",
+            "name": "x-jackline-tenant-id",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed membership and what was revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedMemberResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation or missing tenant header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member or insufficient role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Membership not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -15631,6 +16164,297 @@
         }
       }
     },
+    "/api/v1/tool-approvals": {
+      "get": {
+        "tags": [
+          "ToolApprovals"
+        ],
+        "summary": "List pending upstream tool approvals for the current user",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "00000000-0000-4000-8000-000000000000",
+              "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set)."
+            },
+            "required": false,
+            "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set).",
+            "name": "x-jackline-tenant-id",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tool approvals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolApprovalListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation or missing tenant header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member or insufficient role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tool-approvals/{id}": {
+      "get": {
+        "tags": [
+          "ToolApprovals"
+        ],
+        "summary": "Get one of the current user's tool approvals",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "00000000-0000-4000-8000-000000000000"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "00000000-0000-4000-8000-000000000000",
+              "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set)."
+            },
+            "required": false,
+            "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set).",
+            "name": "x-jackline-tenant-id",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tool approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolApprovalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation or missing tenant header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member or insufficient role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tool approval not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tool-approvals/{id}/decide": {
+      "post": {
+        "tags": [
+          "ToolApprovals"
+        ],
+        "summary": "Allow or decline a pending upstream tool approval",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "00000000-0000-4000-8000-000000000000"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "00000000-0000-4000-8000-000000000000",
+              "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set)."
+            },
+            "required": false,
+            "description": "Required for session auth (send as X-Jackline-Tenant-Id). Optional for OAuth2 Bearer tokens (must match token tenant if set).",
+            "name": "x-jackline-tenant-id",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "accept",
+                      "decline"
+                    ]
+                  },
+                  "content": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "nullable": true
+                    }
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decision recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolApprovalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation or missing tenant header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member or insufficient role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tool approval not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chat/session": {
       "get": {
         "tags": [
@@ -16192,8 +17016,22 @@
         "tags": [
           "Agents"
         ],
-        "summary": "List my agents",
+        "summary": "List my agents (or, with scope=managed, agents I can oversee)",
         "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "own",
+                "managed"
+              ],
+              "description": "managed: agents of members in your scope (owners/admins: tenant, team admins: team) for the kill switch"
+            },
+            "required": false,
+            "description": "managed: agents of members in your scope (owners/admins: tenant, team admins: team) for the kill switch",
+            "name": "scope",
+            "in": "query"
+          },
           {
             "schema": {
               "type": "string",

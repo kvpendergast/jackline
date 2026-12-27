@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { jacklineApi } from "@/lib/jackline-api";
+import { ToolApprovalBanner } from "@/components/jackline/ToolApprovalBanner";
 
 function kindLabel(kind: AgentTranscriptEntry["kind"]): string {
   switch (kind) {
@@ -174,6 +175,7 @@ export function AgentConversationPanel({
         </Button>
       </div>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <ToolApprovalBanner tenantId={tenantId} />
       <div className="grid gap-3 md:grid-cols-[16rem_1fr]">
         <div className="rounded-md border">
           <ScrollArea className="h-[28rem]">

@@ -169,7 +169,23 @@ describe("handleDualEraMcpHttp", () => {
 
   it("rewrites URL elicitation -32042 into InputRequiredResult", async () => {
     const res = await handle(
-      modernRequest("tools/call", { name: "echo", arguments: {} }),
+      new Request("http://127.0.0.1/mcp", {
+        method: "POST",
+        headers: modernRequestHeaders({ method: "tools/call", name: "echo" }),
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "echo",
+            arguments: {},
+            _meta: modernRequestMeta({
+              clientInfo: { name: "test", version: "0" },
+              clientCapabilities: { elicitation: { url: {} } },
+            }),
+          },
+        }),
+      }),
       async () => {
         return new Response(
           JSON.stringify({
