@@ -127,6 +127,32 @@ jobs:
           POSTGRES_DB: jackline
           POSTGRES_HOST: 127.0.0.1
           POSTGRES_PORT: 5432
+          # Protocol revisions run in the next step so each version is isolated.
+          INTEGRATION_MCP_PROTOCOL_MATRIX: skip
+
+      - name: MCP protocol revisions
+        run: |
+          set -euo pipefail
+          mapfile -t versions < <(
+            pnpm --silent --filter @jackline/integration-tests print:mcp-protocol-versions
+          )
+          if [ "${#versions[@]}" -eq 0 ]; then
+            echo "mcpProtocol.ts listed no supported MCP protocol revisions"
+            exit 1
+          fi
+          echo "Supported MCP protocol revisions from mcpProtocol.ts:"
+          printf '  %s\n' "${versions[@]}"
+          for version in "${versions[@]}"; do
+            echo "::group::MCP protocol ${version}"
+            MCP_PROTOCOL_VERSION="${version}" \
+              pnpm --filter @jackline/integration-tests test:mcp-protocol
+            echo "::endgroup::"
+          done
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: jackline
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: 5432
 
   shell:
     name: shell
