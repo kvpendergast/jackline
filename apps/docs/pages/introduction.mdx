@@ -8,11 +8,11 @@ The open-source MCP control plane. Clip in, then go build.
 
 Jackline is a self-hostable **MCP policy gateway** with a control-plane API and admin UI.
 
-Clients (Cursor, Claude Code, agents) connect to Jackline as an MCP server. Jackline authenticates the caller, evaluates policy, proxies allowed tool calls, and records an audit trail.
+Clients (Cursor, Claude Code, agents) connect to Jackline as an MCP server. Jackline authenticates the caller, evaluates policy, proxies allowed tool calls, and records an audit trail. Supported MCP revisions and dual-era negotiation are described in [Protocol support](/protocol-support).
 
 ## What's in these docs
 
-- **Guides** — Docker self-host, connect Cursor, [harness re-auth](/harness-reauth), [upstream tool approvals](/mcp-approvals), Admin API auth, [A2A agents MVP](/a2a-agents)
+- **Guides** — Docker self-host, connect Cursor, [protocol support](/protocol-support), [harness re-auth](/harness-reauth), [upstream tool approvals](/mcp-approvals), Admin API auth, [A2A agents MVP](/a2a-agents)
 - **[API Reference](/api)** — generated from OpenAPI (`GET /docs` on the API)
 
 ## Quick start (generic Docker)
