@@ -217,6 +217,14 @@ export {
   PublicNotificationSchema,
 } from './notification.js';
 export {
+  type ToolApprovalStatus,
+  ToolApprovalStatusSchema,
+  type PublicToolApproval,
+  PublicToolApprovalSchema,
+  type DecideToolApprovalBody,
+  DecideToolApprovalBodySchema,
+} from './toolApproval.js';
+export {
   EMAIL_CONNECTOR_KEYS,
   EMAIL_CONNECTOR_PRESETS,
   EmailConnectorKeySchema,
