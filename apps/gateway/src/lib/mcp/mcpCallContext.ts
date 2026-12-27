@@ -7,6 +7,11 @@ import {
   requestProtocolVersionHint,
   type JsonRpcRequest,
 } from "@jackline/shared";
+import {
+  lookupLegacyCapabilities,
+  mcpSessionIdFromHeaders,
+  rememberLegacyCapabilities,
+} from "./legacyCapabilityCache.js";
 
 export type McpCallContext = {
   era: "modern" | "legacy";
@@ -15,15 +20,13 @@ export type McpCallContext = {
   requestState?: string;
   jsonRpcId?: string | number;
   method?: string;
+  /** True when legacy initialize capabilities were found in cache or durable store. */
+  legacyCapabilitiesFound?: boolean;
+  sessionId?: string | null;
 };
 
 const storage = new AsyncLocalStorage<McpCallContext>();
 const activeByConnection = new Map<string, McpCallContext>();
-
-const legacyCapabilitiesByConnection = new Map<
-  string,
-  Record<string, unknown>
->();
 
 export function runWithMcpCallContext<T>(
   context: McpCallContext,
@@ -52,33 +55,28 @@ export function clearActiveMcpCallContext(connectionId: string): void {
   activeByConnection.delete(connectionId);
 }
 
-export function rememberLegacyCapabilities(
-  connectionId: string,
-  capabilities: Record<string, unknown>,
-): void {
-  legacyCapabilitiesByConnection.set(connectionId, capabilities);
-}
-
-export function legacyCapabilitiesFor(
-  connectionId: string,
-): Record<string, unknown> {
-  return legacyCapabilitiesByConnection.get(connectionId) ?? {};
-}
-
 export function parseMcpCallContext(input: {
   headers: Headers;
   body: unknown;
   connectionId: string;
+  tenantId?: string;
 }): McpCallContext {
   const versionHint = requestProtocolVersionHint(input.headers, input.body);
   const modern = isModernProtocolVersion(versionHint);
   const rpc = asRpc(input.body);
+  const sessionId = mcpSessionIdFromHeaders(input.headers);
+  const tenantId = input.tenantId ?? "";
 
   if (rpc?.method === "initialize" && isRecord(rpc.params)) {
     const capabilities = isRecord(rpc.params["capabilities"])
       ? rpc.params["capabilities"]
       : {};
-    rememberLegacyCapabilities(input.connectionId, capabilities);
+    rememberLegacyCapabilities({
+      tenantId,
+      connectionId: input.connectionId,
+      sessionId,
+      capabilities,
+    });
   }
 
   if (modern && rpc) {
@@ -100,9 +98,25 @@ export function parseMcpCallContext(input: {
     return context;
   }
 
+  const stored =
+    rpc?.method === "initialize" && isRecord(rpc.params)
+      ? {
+          found: true,
+          capabilities: isRecord(rpc.params["capabilities"])
+            ? rpc.params["capabilities"]
+            : {},
+        }
+      : lookupLegacyCapabilities({
+          tenantId,
+          connectionId: input.connectionId,
+          sessionId,
+        });
+
   return {
     era: "legacy",
-    clientCapabilities: legacyCapabilitiesFor(input.connectionId),
+    clientCapabilities: stored.capabilities,
+    legacyCapabilitiesFound: stored.found,
+    sessionId,
     ...(rpc?.method ? { method: rpc.method } : {}),
     ...(rpc?.id != null ? { jsonRpcId: rpc.id } : {}),
   };
@@ -113,6 +127,36 @@ export function downstreamSupportsFormElicitation(
 ): boolean {
   if (!context) return false;
   return clientSupportsFormElicitation(context.clientCapabilities);
+}
+
+export function readInitializeLogFields(body: unknown): {
+  protocolVersion: string | null;
+  clientName: string | null;
+  clientVersion: string | null;
+  capabilityKeys: string[];
+  elicitationModes: string[];
+} | null {
+  const rpc = asRpc(body);
+  if (rpc?.method !== "initialize" || !isRecord(rpc.params)) return null;
+  const params = rpc.params;
+  const clientInfo = isRecord(params["clientInfo"]) ? params["clientInfo"] : {};
+  const capabilities = isRecord(params["capabilities"])
+    ? params["capabilities"]
+    : {};
+  const elicitation = isRecord(capabilities["elicitation"])
+    ? capabilities["elicitation"]
+    : null;
+  return {
+    protocolVersion:
+      typeof params["protocolVersion"] === "string"
+        ? params["protocolVersion"]
+        : null,
+    clientName: typeof clientInfo["name"] === "string" ? clientInfo["name"] : null,
+    clientVersion:
+      typeof clientInfo["version"] === "string" ? clientInfo["version"] : null,
+    capabilityKeys: Object.keys(capabilities),
+    elicitationModes: elicitation ? Object.keys(elicitation) : [],
+  };
 }
 
 function asRpc(body: unknown): JsonRpcRequest | null {

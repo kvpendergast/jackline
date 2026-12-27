@@ -5,6 +5,7 @@ import { createApiClient } from "./helpers/fixtures.js";
 import { startMockGoogleElicitationUpstream } from "./helpers/mockGoogleElicitationUpstream.js";
 import { provisionInteractiveMcpAccess } from "./helpers/provision.js";
 import { createAuthenticatedAdmin } from "./helpers/session.js";
+import { integrationStack } from "./helpers/stack.js";
 
 function modernBody(
   method: string,
@@ -229,7 +230,22 @@ describe("gateway upstream input_required", () => {
 
     const callRes = await callPromise;
     const call = await readJsonRpc(callRes);
-    assert.match(JSON.stringify(call), /event-created/);
+    if (JSON.stringify(call).includes("event-created")) {
+      return;
+    }
+
+    const retry = await readJsonRpc(
+      await client.gatewayMcp(access.gatewayToken, {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: access.mcpToolName,
+          arguments: { summary: "Architecture Review" },
+        },
+      }),
+    );
+    assert.match(JSON.stringify(retry), /event-created/);
   });
 
   it("relays form elicitation for a legacy client that declared the capability", async () => {
@@ -318,6 +334,124 @@ describe("gateway upstream input_required", () => {
         content: { approval_choice: "ALLOW_ONCE" },
       },
     });
+    const elicitText = await elicitRes.text();
+    assert.equal(
+      elicitRes.status === 202 || elicitRes.ok,
+      true,
+      `elicitation response ${elicitRes.status}: ${elicitText}`,
+    );
+
+    let finalText = buffer;
+    while (Date.now() < deadline && !finalText.includes("event-created")) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      finalText += decoder.decode(value, { stream: true });
+    }
+    assert.match(finalText, /event-created/);
+  });
+
+  it("relays form elicitation after a gateway restart when the client initialized earlier", async () => {
+    const mock = await startMockGoogleElicitationUpstream("create_event");
+    stops.push(mock.stop);
+    const stack = await integrationStack();
+    const client = await createApiClient();
+    const { tenantId } = await createAuthenticatedAdmin(
+      client,
+      "input-required-elicit-restart",
+    );
+    const access = await provisionInteractiveMcpAccess(
+      client,
+      tenantId,
+      "input-required-elicit-restart",
+      {
+        baseUrl: mock.baseUrl,
+        toolName: "create_event",
+        inputSchema: {
+          type: "object",
+          properties: { summary: { type: "string" } },
+        },
+      },
+    );
+
+    const initRes = await client.gatewayMcp(access.gatewayToken, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-11-25",
+        capabilities: { elicitation: { form: {} } },
+        clientInfo: { name: "integration", version: "0" },
+      },
+    });
+    assert.equal(initRes.ok, true);
+    const sessionId = initRes.headers.get("mcp-session-id");
+
+    await stack.restartGateway();
+
+    const callHeaders: Record<string, string> = {
+      Authorization: `Bearer ${access.gatewayToken}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    };
+    if (sessionId) callHeaders["mcp-session-id"] = sessionId;
+
+    const callRes = await fetch(`${client.gatewayUrl}/mcp`, {
+      method: "POST",
+      headers: callHeaders,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: access.mcpToolName,
+          arguments: { summary: "Architecture Review" },
+        },
+      }),
+    });
+    assert.equal(callRes.ok, true);
+    assert.ok(callRes.body);
+    const reader = callRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let elicitId: string | number | undefined;
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline && elicitId == null) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const match = buffer.match(/"method":\s*"elicitation\/create"/);
+      if (match) {
+        const dataLine = buffer
+          .split(/\r?\n/)
+          .find((line) => line.includes("elicitation/create"));
+        const jsonText = dataLine?.startsWith("data:")
+          ? dataLine.slice(5).trim()
+          : dataLine;
+        if (jsonText) {
+          const parsed = JSON.parse(jsonText) as { id?: string | number };
+          elicitId = parsed.id;
+        }
+      }
+    }
+    assert.ok(
+      elicitId != null,
+      `expected elicitation/create after gateway restart, got: ${buffer}`,
+    );
+
+    const elicitHeaders: Record<string, string> = {};
+    if (sessionId) elicitHeaders["mcp-session-id"] = sessionId;
+    const elicitRes = await client.gatewayMcp(
+      access.gatewayToken,
+      {
+        jsonrpc: "2.0",
+        id: elicitId,
+        result: {
+          action: "accept",
+          content: { approval_choice: "ALLOW_ONCE" },
+        },
+      },
+      elicitHeaders,
+    );
     const elicitText = await elicitRes.text();
     assert.equal(
       elicitRes.status === 202 || elicitRes.ok,

@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { modernRequestMeta } from "@jackline/shared";
+import {
+  clearLegacyCapabilityCache,
+  resetDurableLegacyCapabilityStore,
+} from "./legacyCapabilityCache.js";
 import {
   downstreamSupportsFormElicitation,
   parseMcpCallContext,
 } from "./mcpCallContext.js";
+
+afterEach(() => {
+  clearLegacyCapabilityCache();
+  resetDurableLegacyCapabilityStore();
+});
 
 describe("parseMcpCallContext", () => {
   it("reads modern retry fields from tools/call params", () => {
@@ -59,6 +68,37 @@ describe("parseMcpCallContext", () => {
       },
     });
     assert.equal(later.era, "legacy");
+    assert.equal(later.legacyCapabilitiesFound, true);
+    assert.equal(downstreamSupportsFormElicitation(later), true);
+  });
+
+  it("falls back to connection capabilities when tools/call sends Mcp-Session-Id", () => {
+    parseMcpCallContext({
+      headers: new Headers(),
+      connectionId: "conn-session",
+      tenantId: "tenant-session",
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: { elicitation: { form: {} } },
+          clientInfo: { name: "legacy", version: "0" },
+        },
+      },
+    });
+    const later = parseMcpCallContext({
+      headers: new Headers({ "mcp-session-id": "sess-1" }),
+      connectionId: "conn-session",
+      tenantId: "tenant-session",
+      body: {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "create_event", arguments: {} },
+      },
+    });
     assert.equal(downstreamSupportsFormElicitation(later), true);
   });
 });

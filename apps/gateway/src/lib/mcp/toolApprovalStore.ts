@@ -17,7 +17,11 @@ import { getSecretBox, secretAad } from "../secretBox.js";
 
 export const TOOL_APPROVAL_TTL_MS = 30 * 60 * 1000;
 export const TOOL_APPROVAL_KIND = "mcp_tool_approval";
-export const TOOL_APPROVAL_WAIT_MS = 4 * 60 * 1000;
+/**
+ * Bound the in-request wait so MCP clients receive the approvalNeeded result
+ * before typical request timeouts abort the call. Approvals still last 30 minutes.
+ */
+export const TOOL_APPROVAL_WAIT_MS = 5_000;
 
 export type ToolApprovalSecretPayload = {
   arguments: Record<string, unknown>;

@@ -15,6 +15,7 @@ import {
   Server,
   Settings,
   Shield,
+  ShieldCheck,
   Sun,
   UserRound,
   Users,
@@ -51,7 +52,7 @@ const personalNav = [
   { to: "/my-agents", label: "Agents", icon: Bot },
   { to: "/connections", label: "Connections", icon: Cable },
   { to: "/access-requests", label: "Access requests", icon: Shield },
-  { to: "/tool-approvals", label: "Tool approvals", icon: Shield },
+  { to: "/tool-approvals", label: "Tool approvals", icon: ShieldCheck },
   { to: "/notifications", label: "Notifications", icon: Bell },
 ] as const;
 
@@ -59,7 +60,7 @@ const adminNav = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/connections", label: "Connections", icon: Cable },
   { to: "/access-requests", label: "Access requests", icon: Shield },
-  { to: "/tool-approvals", label: "Tool approvals", icon: Shield },
+  { to: "/tool-approvals", label: "Tool approvals", icon: ShieldCheck },
   { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/audit", label: "Audit", icon: FileSearch },
   { to: "/servers", label: "Servers", icon: Server },

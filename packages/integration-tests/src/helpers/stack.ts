@@ -15,6 +15,7 @@ export type IntegrationStack = {
   gatewayUrl: string;
   webOrigin: string;
   databaseUrl: string;
+  restartGateway: () => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -142,7 +143,7 @@ async function startManagedStack(): Promise<IntegrationStack> {
   }
 
   const apiProc = spawnService("@jackline/api", serviceEnv);
-  const gatewayProc = spawnService("@jackline/gateway", serviceEnv);
+  let gatewayProc = spawnService("@jackline/gateway", serviceEnv);
 
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const gatewayUrl = `http://127.0.0.1:${gatewayPort}`;
@@ -156,31 +157,46 @@ async function startManagedStack(): Promise<IntegrationStack> {
     throw err;
   }
 
+  async function waitForExit(proc: ChildProcess): Promise<void> {
+    await new Promise<void>((resolve) => {
+      if (proc.exitCode != null) {
+        resolve();
+        return;
+      }
+      proc.once("exit", () => resolve());
+      setTimeout(() => {
+        if (proc.exitCode == null) proc.kill("SIGKILL");
+        resolve();
+      }, 5_000);
+    });
+  }
+
+  const restartGateway = async () => {
+    if (gatewayProc.exitCode == null && gatewayProc.signalCode == null) {
+      gatewayProc.kill("SIGTERM");
+    }
+    await waitForExit(gatewayProc);
+    gatewayProc = spawnService("@jackline/gateway", serviceEnv);
+    await waitForHealth(`${gatewayUrl}/health`);
+  };
+
   const stop = async () => {
     for (const proc of [apiProc, gatewayProc]) {
       if (proc.exitCode == null && proc.signalCode == null) {
         proc.kill("SIGTERM");
       }
     }
-    await Promise.all(
-      [apiProc, gatewayProc].map(
-        (proc) =>
-          new Promise<void>((resolve) => {
-            if (proc.exitCode != null) {
-              resolve();
-              return;
-            }
-            proc.once("exit", () => resolve());
-            setTimeout(() => {
-              if (proc.exitCode == null) proc.kill("SIGKILL");
-              resolve();
-            }, 5_000);
-          }),
-      ),
-    );
+    await Promise.all([apiProc, gatewayProc].map((proc) => waitForExit(proc)));
   };
 
-  return { apiUrl, gatewayUrl, webOrigin, databaseUrl, stop };
+  return {
+    apiUrl,
+    gatewayUrl,
+    webOrigin,
+    databaseUrl,
+    restartGateway,
+    stop,
+  };
 }
 
 async function startExternalStack(): Promise<IntegrationStack> {
@@ -205,6 +221,9 @@ async function startExternalStack(): Promise<IntegrationStack> {
     gatewayUrl,
     webOrigin,
     databaseUrl,
+    restartGateway: async () => {
+      throw new Error("cannot restart an external integration gateway");
+    },
     stop: async () => {},
   };
 }
