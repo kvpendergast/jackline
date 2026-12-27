@@ -8,6 +8,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "echo \"no unit tests\"",
     "test:integration": "node --import tsx --import ./src/hooks.ts --test --test-concurrency=1 --test-force-exit \"src/**/*.integration.test.ts\"",
+    "test:mcp-protocol": "node --import tsx --import ./src/hooks.ts --test --test-concurrency=1 --test-force-exit src/gateway-mcp-protocol.integration.test.ts",
+    "print:mcp-protocol-versions": "node --import tsx src/printMcpProtocolVersions.ts",
     "lint": "echo \"lint later\""
   },
   "devDependencies": {

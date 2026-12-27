@@ -31,9 +31,10 @@ Optional: `pnpm env:check` fails fast on missing required env.
 | `pnpm docs:dev` | Docs site (Zudoku) |
 | `pnpm test` | Unit tests (no Postgres) |
 | `pnpm test:integration` | Black-box API + gateway against Postgres |
+| `MCP_PROTOCOL_VERSION=2025-03-26 pnpm --filter @jackline/integration-tests test:mcp-protocol` | Gateway MCP checks for one revision from `mcpProtocol.ts` |
 | `pnpm --filter @jackline/web exec tsc -p tsconfig.json --noEmit` | Typecheck a package |
 
-CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, web build, integration, and betterleaks on every PR.
+CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, web build, integration, and betterleaks on every PR. The `integration` job also loops every revision in `MCP_SUPPORTED_PROTOCOL_VERSIONS` (`packages/shared/src/mcp/mcpProtocol.ts`).
 
 ## Pull requests
 
