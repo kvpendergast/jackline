@@ -29,13 +29,22 @@ import {
   downstreamSupportsFormElicitation,
   isJsonRpcClientResponse,
   parseMcpCallContext,
+  readInitializeLogFields,
   runWithMcpCallContext,
   setActiveMcpCallContext,
   clearActiveMcpCallContext,
 } from "./lib/mcp/mcpCallContext.js";
+import {
+  loadLegacyCapabilities,
+  mcpSessionIdFromHeaders,
+  persistLegacyCapabilities,
+} from "./lib/mcp/legacyCapabilityCache.js";
+import { usePostgresLegacyCapabilityStore } from "./lib/mcp/legacyCapabilityPostgres.js";
 import { restoreClientCapabilities } from "./lib/mcp/restoreClientCapabilities.js";
 import { requestMiddleware } from "./lib/observability.js";
 import { getQuotaLimiter } from "./lib/quotas.js";
+
+usePostgresLegacyCapabilityStore();
 
 export const app = new Hono<GatewayEnv>();
 
@@ -215,11 +224,63 @@ app.all("/mcp", async (c) => {
     }
   }
 
+  const sessionId = mcpSessionIdFromHeaders(raw.headers);
+  const initializeFields = readInitializeLogFields(body);
+  if (!initializeFields) {
+    try {
+      await loadLegacyCapabilities({
+        tenantId: gatewayContext.tenantId,
+        connectionId: gatewayContext.connection.id,
+        sessionId,
+      });
+    } catch (cause) {
+      gatewayContext.log.warn(
+        {
+          err: cause,
+          connectionId: gatewayContext.connection.id,
+        },
+        "failed to load stored legacy client capabilities",
+      );
+    }
+  }
+
   const callContext = parseMcpCallContext({
     headers: raw.headers,
     body,
     connectionId: gatewayContext.connection.id,
+    tenantId: gatewayContext.tenantId,
   });
+
+  if (initializeFields) {
+    gatewayContext.log.info(
+      {
+        connectionId: gatewayContext.connection.id,
+        protocolVersion: initializeFields.protocolVersion,
+        clientName: initializeFields.clientName,
+        clientVersion: initializeFields.clientVersion,
+        capabilityKeys: initializeFields.capabilityKeys,
+        elicitationModes: initializeFields.elicitationModes,
+        sessionIdPresent: sessionId != null,
+      },
+      "mcp initialize",
+    );
+    try {
+      await persistLegacyCapabilities({
+        tenantId: gatewayContext.tenantId,
+        connectionId: gatewayContext.connection.id,
+        sessionId,
+        capabilities: callContext.clientCapabilities,
+      });
+    } catch (cause) {
+      gatewayContext.log.warn(
+        {
+          err: cause,
+          connectionId: gatewayContext.connection.id,
+        },
+        "failed to persist legacy client capabilities",
+      );
+    }
+  }
 
   setActiveMcpCallContext(gatewayContext.connection.id, callContext);
   return runWithMcpCallContext(callContext, () =>

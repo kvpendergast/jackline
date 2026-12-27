@@ -213,11 +213,21 @@ async function handleLegacyInputRequired(
       ? (resultField(result, "requestState") as string)
       : undefined;
 
-  if (
-    form &&
-    input.server &&
-    downstreamSupportsFormElicitation(callContext)
-  ) {
+  const canRelay =
+    Boolean(form) &&
+    Boolean(input.server) &&
+    downstreamSupportsFormElicitation(callContext);
+
+  if (canRelay && form && input.server) {
+    input.ctx.log.info(
+      {
+        connectionId: input.ctx.connection.id,
+        toolId: input.tool.toolId,
+        branch: "relay",
+        reason: "client declared elicitation.form",
+      },
+      "legacy input_required",
+    );
     try {
       const elicited = await input.server.server.elicitInput(
         {
@@ -244,14 +254,47 @@ async function handleLegacyInputRequired(
         { err: cause, toolId: input.tool.toolId },
         "legacy elicitation relay failed; falling back to Jackline approval",
       );
+      input.ctx.log.info(
+        {
+          connectionId: input.ctx.connection.id,
+          toolId: input.tool.toolId,
+          branch: "approval_fallback",
+          reason: "relay failed",
+        },
+        "legacy input_required",
+      );
     }
   }
 
   if (!form) {
+    input.ctx.log.info(
+      {
+        connectionId: input.ctx.connection.id,
+        toolId: input.tool.toolId,
+        branch: "error",
+        reason: "upstream input_required has no form elicitation",
+      },
+      "legacy input_required",
+    );
     return err(
       new BadRequestError(
         "Upstream MCP server requires additional input that this client cannot provide",
       ),
+    );
+  }
+
+  if (!canRelay) {
+    const reason = !callContext?.legacyCapabilitiesFound
+      ? "no stored capabilities"
+      : "client lacks elicitation.form";
+    input.ctx.log.info(
+      {
+        connectionId: input.ctx.connection.id,
+        toolId: input.tool.toolId,
+        branch: "approval_fallback",
+        reason,
+      },
+      "legacy input_required",
     );
   }
 

@@ -20,3 +20,4 @@ export * from "./chatSettings.js";
 export * from "./agents.js";
 export * from "./platformEmailSettings.js";
 export * from "./toolApprovals.js";
+export * from "./mcpLegacyClientCapabilities.js";
