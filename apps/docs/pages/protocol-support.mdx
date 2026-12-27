@@ -79,6 +79,6 @@ A revision is dropped only when all of the following are true:
 2. The official MCP TypeScript SDK has dropped or deprecated it.
 3. A release-notes entry announces the removal **one release in advance**.
 
-**Planned:** CI should exercise each supported revision (downstream handshake or per-request path, and upstream negotiation). Current automated coverage includes `2026-07-28` (`server/discover`, headers, unsupported-version errors), legacy `initialize` at `2025-11-25` and `2024-11-05`, a 2026-07-28-only upstream, and a legacy initialize upstream. The remaining supported revisions are not yet each given a dedicated CI case.
+CI exercises each supported revision. The required `integration` job loops every version in `MCP_SUPPORTED_PROTOCOL_VERSIONS`: a downstream client speaking that revision (`initialize` for legacy, `server/discover` for `2026-07-28`) and a mock upstream that only supports that revision, so the gateway has to negotiate to it. Adding or removing a revision in `mcpProtocol.ts` updates that loop.
 
 Until a revision is removed under the policy above, it stays in the supported list even if it falls outside the current-plus-three window. `2024-11-05` and `2024-10-07` are in that category today.
