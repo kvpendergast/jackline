@@ -179,7 +179,11 @@ jobs:
         run: |
           set -euo pipefail
           export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+          # shellcheck source=deploy/scripts/ci-phase-timer.sh
+          source "${GITHUB_WORKSPACE}/deploy/scripts/ci-phase-timer.sh"
+          ci_timing_init
 
+          ci_phase_begin pulumi-outputs
           pulumi login "$PULUMI_BACKEND_URL"
           pulumi stack select prod
 
@@ -193,7 +197,9 @@ jobs:
           export CLOUD_SQL_INSTANCE_NAME="${CLOUD_SQL_INSTANCE}"
           bash "${GITHUB_WORKSPACE}/deploy/scripts/ci-mask-log-values.sh"
           echo "VM and Cloud SQL outputs loaded"
+          ci_phase_end
 
+          ci_phase_begin cloudsql-backup
           if [[ -n "${CLOUD_SQL_INSTANCE}" ]]; then
             CLOUD_SQL_INSTANCE_NAME="${CLOUD_SQL_INSTANCE}" \
               GIT_SHA="${DEPLOY_SHA}" \
@@ -202,7 +208,9 @@ jobs:
           else
             echo "Cloud SQL instance output missing — skipping on-demand backup (pre-cloud-sql stack?)"
           fi
+          ci_phase_end
 
+          ci_phase_begin wait-running
           echo "Waiting for instance to reach RUNNING..."
           for i in $(seq 1 36); do
             status="$(gcloud compute instances describe "${VM_NAME}" \
@@ -219,12 +227,16 @@ jobs:
             fi
             sleep 10
           done
+          ci_phase_end
 
           # Startup script bootstraps on first create; give it a head start before compose rebuild.
+          ci_phase_begin sleep-startup-head-start
           sleep 30
+          ci_phase_end
 
           # OS Login ignores metadata SSH keys. Register an RSA key on the deploy SA profile
           # (ed25519 is not reliably accepted; auto keygen races OS Login propagation).
+          ci_phase_begin os-login-key
           mkdir -p "${HOME}/.ssh"
           chmod 700 "${HOME}/.ssh"
           KEY="${HOME}/.ssh/google_compute_engine"
@@ -233,6 +245,7 @@ jobs:
           fi
           gcloud compute os-login ssh-keys add --key-file="${KEY}.pub" --ttl=3600 --quiet >/dev/null
           sleep 15
+          ci_phase_end
 
           # Pin images to the commit Publish images built (sha-<short> tag).
           SHORT_SHA="$(echo "${DEPLOY_SHA}" | cut -c1-7)"
@@ -241,11 +254,13 @@ jobs:
           echo "Image tag: ${JACKLINE_IMAGE_TAG}"
 
           # Render .env.prod on the runner from Secret Manager (never log contents).
+          ci_phase_begin render-env
           ENV_FILE="$(mktemp)"
           TOKEN_FILE="$(mktemp)"
           chmod 600 "${ENV_FILE}" "${TOKEN_FILE}"
           bash "${GITHUB_WORKSPACE}/deploy/scripts/ci-render-env-prod.sh" "${ENV_FILE}"
           printf '%s' "${{ secrets.GITHUB_TOKEN }}" >"${TOKEN_FILE}"
+          ci_phase_end
 
           SCP=(gcloud compute scp
             --project="${GCP_PROJECT_ID}"
@@ -282,16 +297,26 @@ jobs:
             done
           }
 
+          # Time the IAP/SSH connect itself from the runner, including retries.
+          ci_phase_begin ssh-connect
           retry_iap "${SSH[@]}" --command="true"
+          ci_phase_end
 
           # Copy artifacts to the OS Login user's /tmp, then remote-deploy installs with sudo.
+          ci_phase_begin scp-env
           retry_iap "${SCP[@]}" "${ENV_FILE}" "${VM_NAME}:/tmp/jackline.env.prod"
+          ci_phase_end
+          ci_phase_begin scp-token
           retry_iap "${SCP[@]}" "${TOKEN_FILE}" "${VM_NAME}:/tmp/jackline-gh-token"
+          ci_phase_end
+          ci_phase_begin scp-remote-deploy
           retry_iap "${SCP[@]}" \
             "${GITHUB_WORKSPACE}/deploy/scripts/remote-deploy.sh" \
             "${VM_NAME}:/tmp/remote-deploy.sh"
+          ci_phase_end
           shred -u "${ENV_FILE}" "${TOKEN_FILE}" 2>/dev/null || rm -f "${ENV_FILE}" "${TOKEN_FILE}"
 
+          ci_phase_begin ssh-remote-deploy
           "${SSH[@]}" --command="sudo \
             GIT_SHA='${DEPLOY_SHA}' \
             GIT_REPO='${JACKLINE_GIT_REPO}' \
@@ -299,6 +324,7 @@ jobs:
             ENV_PROD_SRC=/tmp/jackline.env.prod \
             GITHUB_TOKEN_FILE=/tmp/jackline-gh-token \
             bash /tmp/remote-deploy.sh"
+          ci_phase_end
 
   # Creates a GitHub Release for the deployed commit. Isolated from deploy so
   # a notes/tag failure cannot fail the workflow or hold the production env.

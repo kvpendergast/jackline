@@ -35,7 +35,8 @@
 # keeps serving. A cancelled CI SSH session cannot SIGKILL the deploy: the
 # script re-execs under systemd-run (unit=jackline-deploy). Stdout stays on
 # the journal — do not add systemd-run --pipe; a dropped SSH session closes
-# the pipe and can SIGPIPE the unit.
+# the pipe and can SIGPIPE the unit. The parent follows the journal so CI
+# still sees phase timings.
 #
 # Skip decision tests (no Docker): bash deploy/scripts/deploy-skip.test.sh
 #
@@ -87,8 +88,11 @@ if [[ -z "${JACKLINE_DEPLOY_INNER:-}" && -d /run/systemd/system ]] && command -v
   echo "Re-executing under systemd-run (unit=jackline-deploy)…"
   set +e
   # No --pipe: it would forward stdout to this SSH session, and a cancelled
-  # CI job would SIGPIPE the unit. Follow the journal from the parent instead
-  # if CI should show these logs (separate change).
+  # CI job would SIGPIPE the unit. Replay the journal after --wait so GitHub
+  # Actions still sees phase timings. --collect unloads the unit, not the log.
+  journal_since="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+  systemd_start=$SECONDS
+  echo "=== span systemd-run start $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
   systemd-run --wait --collect --unit=jackline-deploy \
     --property=Type=oneshot \
     --property=TimeoutStartSec=2h \
@@ -97,6 +101,14 @@ if [[ -z "${JACKLINE_DEPLOY_INNER:-}" && -d /run/systemd/system ]] && command -v
     "${extra[@]}" \
     /bin/bash "$(readlink -f "$0")"
   rc=$?
+  echo "=== span systemd-run end $(date -u +%Y-%m-%dT%H:%M:%SZ) elapsed=$((SECONDS - systemd_start))s exit=${rc} ==="
+  echo "=== jackline-deploy journal ==="
+  journal_dump="$(journalctl -u jackline-deploy.service --since "${journal_since}" -o cat --no-pager 2>/dev/null || true)"
+  if [[ -n "${journal_dump}" ]]; then
+    printf '%s\n' "${journal_dump}"
+  else
+    journalctl -u jackline-deploy.service -n 2000 -o cat --no-pager || true
+  fi
   set -e
   if [[ "${rc}" -ne 0 ]]; then
     echo "error: jackline-deploy.service failed (exit ${rc})" >&2
@@ -117,34 +129,83 @@ cleanup() {
     shred -u "${GITHUB_TOKEN_FILE}" 2>/dev/null || rm -f "${GITHUB_TOKEN_FILE}"
   fi
 }
+# BEGIN deploy-timing
 # PHASE_NAME is set only while a timed phase is in progress. On failure,
 # set -e exits before phase_end; this trap still records the elapsed time.
 PHASE_NAME=""
 PHASE_START=0
+PHASE_LOG=()
+SUMMARY_PRINTED=0
+utc_now() {
+  date -u +%Y-%m-%dT%H:%M:%SZ
+}
+
+print_phase_summary() {
+  local entry name elapsed total=0 wall
+  echo "::group::phase-summary"
+  echo "=== phase summary $(utc_now) ==="
+  printf '%-28s %8s\n' "phase" "seconds"
+  for entry in "${PHASE_LOG[@]+"${PHASE_LOG[@]}"}"; do
+    [[ -z "${entry}" ]] && continue
+    name="${entry%%:*}"
+    elapsed="${entry##*:}"
+    printf '%-28s %8s\n' "${name}" "${elapsed}"
+    total=$((total + elapsed))
+  done
+  wall=0
+  if [[ -n "${DEPLOY_START:-}" ]]; then
+    wall=$((SECONDS - DEPLOY_START))
+  fi
+  printf '%-28s %8s\n' "sum-of-phases" "${total}"
+  printf '%-28s %8s\n' "remote-deploy" "${wall}"
+  echo "::endgroup::"
+}
+
+phase_begin() {
+  PHASE_NAME="$1"
+  PHASE_START=$SECONDS
+  echo "::group::phase ${PHASE_NAME}"
+  echo "=== phase ${PHASE_NAME} start $(utc_now) ==="
+}
+
+phase_end() {
+  local rc="${1:-0}"
+  local elapsed
+  if [[ -z "${PHASE_NAME}" ]]; then
+    return 0
+  fi
+  elapsed=$((SECONDS - PHASE_START))
+  echo "=== phase ${PHASE_NAME} end $(utc_now) elapsed=${elapsed}s exit=${rc} ==="
+  PHASE_LOG+=("${PHASE_NAME}:${elapsed}")
+  echo "::endgroup::"
+  PHASE_NAME=""
+  PHASE_START=0
+}
+
+span_begin() {
+  echo "=== span $1 start $(utc_now) ==="
+}
+
+span_end() {
+  local name="$1"
+  local start="$2"
+  local rc="${3:-0}"
+  echo "=== span ${name} end $(utc_now) elapsed=$((SECONDS - start))s exit=${rc} ==="
+}
+# END deploy-timing
+
 on_exit() {
   local rc=$?
   if [[ -n "${PHASE_NAME}" ]]; then
-    local elapsed=$((SECONDS - PHASE_START))
-    echo "=== phase ${PHASE_NAME} end $(date -u +%Y-%m-%dT%H:%M:%SZ) elapsed=${elapsed}s exit=${rc} ===" >&2 || true
-    PHASE_NAME=""
+    phase_end "${rc}" || true
+  fi
+  if [[ "${SUMMARY_PRINTED:-0}" != "1" ]]; then
+    print_phase_summary || true
   fi
   cleanup || true
   exit "$rc"
 }
 trap on_exit EXIT
-
-phase_begin() {
-  PHASE_NAME="$1"
-  PHASE_START=$SECONDS
-  echo "=== phase ${PHASE_NAME} start $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
-}
-
-phase_end() {
-  local elapsed=$((SECONDS - PHASE_START))
-  echo "=== phase ${PHASE_NAME} end $(date -u +%Y-%m-%dT%H:%M:%SZ) elapsed=${elapsed}s exit=0 ==="
-  PHASE_NAME=""
-  PHASE_START=0
-}
 
 load_token() {
   if [[ -n "${GITHUB_TOKEN_FILE:-}" && -f "${GITHUB_TOKEN_FILE}" ]]; then
@@ -248,17 +309,22 @@ container_number() {
 wait_healthy() {
   local id="$1"
   local timeout="$2"
+  local label="${3:-container}"
   local start
+  local span_start=$SECONDS
   start="$(date +%s)"
+  span_begin "health-${label}"
   while true; do
     local status
     status="$(container_health "${id}")"
     if [[ "${status}" == "healthy" ]]; then
+      span_end "health-${label}" "${span_start}" 0
       return 0
     fi
     # Images without a HEALTHCHECK: inspect returns State.Status ("running").
     # With a HEALTHCHECK it returns starting/healthy/unhealthy — never succeed early.
     if [[ "${status}" == "running" ]]; then
+      span_end "health-${label}" "${span_start}" 0
       return 0
     fi
     if [[ "${status}" == "unhealthy" || "${status}" == "exited" || "${status}" == "dead" || "${status}" == "missing" ]]; then
@@ -267,6 +333,7 @@ wait_healthy() {
       if (( now - start > 30 )); then
         echo "container ${id} is ${status}" >&2
         docker logs --tail=40 "${id}" >&2 || true
+        span_end "health-${label}" "${span_start}" 1
         return 1
       fi
     fi
@@ -275,6 +342,7 @@ wait_healthy() {
     if (( now - start >= timeout )); then
       echo "timeout waiting for healthy ${id} (last status=${status})" >&2
       docker logs --tail=40 "${id}" >&2 || true
+      span_end "health-${label}" "${span_start}" 1
       return 1
     fi
     sleep 2
@@ -297,14 +365,17 @@ reload_caddy() {
 roll_service() {
   local svc="$1"
   local timeout="${2:-${HEALTH_TIMEOUT}}"
-  local old new replacement number
+  local old new replacement number scale_start stop_start up_start
   local -a existing
 
   mapfile -t existing < <(compose ps -q "${svc}" 2>/dev/null | sed '/^$/d' || true)
 
   if [[ ${#existing[@]} -eq 0 ]]; then
     echo "Starting ${svc} (no existing replica)"
+    up_start=$SECONDS
+    span_begin "compose-up-${svc}"
     compose up -d --no-deps --wait --wait-timeout "${timeout}" "${svc}"
+    span_end "compose-up-${svc}" "${up_start}" 0
     return 0
   fi
 
@@ -318,7 +389,10 @@ roll_service() {
   fi
 
   echo "Rolling ${svc}: keeping ${old:0:12} until the new replica is healthy"
+  scale_start=$SECONDS
+  span_begin "scale-up-${svc}"
   compose up -d --no-deps --no-recreate --scale "${svc}=2" "${svc}"
+  span_end "scale-up-${svc}" "${scale_start}" 0
 
   new="$(compose ps -q "${svc}" | grep -vx "${old}" | head -1 || true)"
   if [[ -z "${new}" ]]; then
@@ -330,7 +404,7 @@ roll_service() {
     return 1
   fi
 
-  if ! wait_healthy "${new}" "${timeout}"; then
+  if ! wait_healthy "${new}" "${timeout}" "${svc}-new"; then
     echo "error: new ${svc} replica ${new:0:12} failed health; removing it, old replica stays" >&2
     docker rm -f "${new}" || true
     reload_caddy
@@ -345,7 +419,10 @@ roll_service() {
 
   echo "New ${svc} ${new:0:12} healthy — draining old ${old:0:12}"
   reload_caddy
+  stop_start=$SECONDS
+  span_begin "stop-old-${svc}"
   docker stop -t 20 "${old}" || true
+  span_end "stop-old-${svc}" "${stop_start}" 0
   docker rm -f "${old}" || true
   reload_caddy
 
@@ -367,7 +444,7 @@ roll_service() {
     echo "Rolled ${svc}"
     return 0
   fi
-  if ! wait_healthy "${replacement}" "${timeout}"; then
+  if ! wait_healthy "${replacement}" "${timeout}" "${svc}-replacement"; then
     echo "warning: replacement ${svc} ${replacement:0:12} failed health; keeping ${new:0:12}" >&2
     docker rm -f "${replacement}" || true
     reload_caddy
@@ -710,31 +787,39 @@ pull_images_parallel() {
     return 1
   fi
 
-  local -a pids=() logs=()
-  local i log fail=0
+  local -a pids=() logs=() starts=()
+  local i log fail=0 pull_rc
   for i in "${!names[@]}"; do
     echo "Pulling ${names[$i]} (${images[$i]})"
+    echo "=== span pull-${names[$i]} start $(utc_now) ==="
+    starts+=("${SECONDS}")
     log="$(mktemp)"
     logs+=("${log}")
     docker pull --quiet "${images[$i]}" >"${log}" 2>&1 &
     pids+=("$!")
   done
   for i in "${!pids[@]}"; do
+    pull_rc=0
     if ! wait "${pids[$i]}"; then
+      pull_rc=1
       echo "error: docker pull failed for ${names[$i]}" >&2
       cat "${logs[$i]}" >&2 || true
       fail=1
     fi
+    span_end "pull-${names[$i]}" "${starts[$i]}" "${pull_rc}"
     rm -f "${logs[$i]}"
   done
   return "${fail}"
 }
 
 build_images() {
-  local svc
+  local svc build_start
   for svc in migrate api gateway web docs; do
     echo "Building ${svc}…"
+    build_start=$SECONDS
+    span_begin "build-${svc}"
     compose build "${svc}"
+    span_end "build-${svc}" "${build_start}" 0
   done
 }
 
@@ -825,10 +910,14 @@ run_migrate() {
     return 0
   fi
   echo "Running migrations (${reason})"
+  local migrate_start=$SECONDS
+  span_begin "migrate-run"
   if ! compose run --rm --no-deps migrate; then
+    span_end "migrate-run" "${migrate_start}" 1
     echo "error: migrations failed" >&2
     return 1
   fi
+  span_end "migrate-run" "${migrate_start}" 0
   migrate_state_write "${state}" "$(normalize_image_id "${target_image}")" "${target_hash}"
 }
 
@@ -883,6 +972,7 @@ ensure_otel() {
 DEPLOY_START=$SECONDS
 echo "=== remote-deploy $(date -u +%Y-%m-%dT%H:%M:%SZ) root=${ROOT} ==="
 
+phase_begin bootstrap
 load_token
 sanitize_git_config
 setup_askpass
@@ -950,28 +1040,48 @@ if ! grep -qE '^DATABASE_URL=' .env.prod; then
 fi
 
 SITE_HOST="$(grep -E '^JACKLINE_SITE_ADDRESS=' .env.prod | head -1 | cut -d= -f2- | tr -d '\r' || true)"
+phase_end
 
 ghcr_login() {
   if [[ -z "${TOKEN}" ]]; then
     echo "warning: no GitHub token — GHCR pull may fail for private packages" >&2
     return 0
   fi
+  local login_start=$SECONDS
+  span_begin "ghcr-login"
   echo "${TOKEN}" | docker login ghcr.io -u x-access-token --password-stdin
+  span_end "ghcr-login" "${login_start}" 0
 }
 
 # Rolling deploys + failed pulls accumulate images/layers; 30G boot disks fill up.
 free_disk_for_pull() {
+  local prune_start
   echo "=== disk before prune ==="
   df -h / /var/lib/docker 2>/dev/null || df -h /
   docker system df 2>/dev/null || true
   # Stopped leftovers from failed scale=2 rolls / one-shots.
+  prune_start=$SECONDS
+  span_begin "prune-containers"
   docker container prune -f >/dev/null 2>&1 || true
+  span_end "prune-containers" "${prune_start}" 0
+  prune_start=$SECONDS
+  span_begin "prune-networks"
   docker network prune -f >/dev/null 2>&1 || true
+  span_end "prune-networks" "${prune_start}" 0
   # Unused images (running containers' images are kept).
+  prune_start=$SECONDS
+  span_begin "prune-images"
   docker image prune -af >/dev/null 2>&1 || true
+  span_end "prune-images" "${prune_start}" 0
+  prune_start=$SECONDS
+  span_begin "prune-builder"
   docker builder prune -af >/dev/null 2>&1 || true
+  span_end "prune-builder" "${prune_start}" 0
   # Build cache / unused build layers (BuildKit).
+  prune_start=$SECONDS
+  span_begin "prune-buildx"
   docker buildx prune -af >/dev/null 2>&1 || true
+  span_end "prune-buildx" "${prune_start}" 0
   echo "=== disk after prune ==="
   df -h / /var/lib/docker 2>/dev/null || df -h /
   docker system df 2>/dev/null || true
@@ -982,6 +1092,7 @@ free_disk_for_pull() {
   fi
 }
 
+phase_begin compose-config
 ensure_python3
 COMPOSE_JSON="$(compose config --format json)"
 if [[ -z "${COMPOSE_JSON}" ]]; then
@@ -990,6 +1101,7 @@ if [[ -z "${COMPOSE_JSON}" ]]; then
 fi
 echo "Computing effective config hashes"
 export_effective_hashes "${COMPOSE_JSON}"
+phase_end
 
 if [[ "${JACKLINE_BUILD_ON_VM:-0}" == "1" ]]; then
   export COMPOSE_PARALLEL_LIMIT=1
@@ -1023,6 +1135,7 @@ else
   # skip the new replica until it passes /health. A file bind mount stays on
   # the inode from container create, so reload cannot pick up a git-replaced
   # Caddyfile — recreate first when the effective config hash changed.
+  phase_begin caddy-before-roll
   caddy_reason="$(service_skip_reason caddy "${COMPOSE_JSON}")"
   if [[ "${caddy_reason}" == "skip" ]]; then
     reload_caddy
@@ -1030,6 +1143,7 @@ else
     echo "Caddy image or config changed (${caddy_reason}); recreating before rolling services"
     ensure_caddy
   fi
+  phase_end
   phase_begin roll-api
   roll_or_skip api
   phase_end
@@ -1051,6 +1165,7 @@ else
 fi
 
 if [[ -n "${SITE_HOST}" && "${SITE_HOST}" != http* ]]; then
+  phase_begin tls-wait
   echo "Waiting for TLS…"
   ok=0
   for _ in $(seq 1 30); do
@@ -1067,6 +1182,9 @@ if [[ -n "${SITE_HOST}" && "${SITE_HOST}" != http* ]]; then
   else
     echo "TLS handshake OK"
   fi
+  phase_end
 fi
 
+print_phase_summary
+SUMMARY_PRINTED=1
 echo "=== remote-deploy complete $(date -u +%Y-%m-%dT%H:%M:%SZ) elapsed=$((SECONDS - DEPLOY_START))s ==="
