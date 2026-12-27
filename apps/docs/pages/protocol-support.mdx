@@ -49,7 +49,13 @@ The 2026-07-28 transport is used only when the upstream supports `2026-07-28`. I
 
 Jackline advertises only the **client** capabilities it has implemented end to end for the negotiated revision.
 
-On the **2026-07-28** path, each upstream request carries `clientCapabilities` in `_meta`. Today that set is `elicitation: { form: {} }`. Form elicitation is implemented: Jackline can complete an upstream `input_required` round trip. See [Upstream tool approvals](/mcp-approvals). URL-mode elicitation is not advertised toward upstreams.
+On the **2026-07-28** path, each upstream request carries `clientCapabilities` in `_meta`. Today that set is `elicitation: { form: {} }`. Form elicitation is implemented end to end:
+
+- **2026-07-28 hosts** receive the upstream `input_required` result. Jackline seals `requestState` and accepts the retry with `inputResponses`.
+- **Legacy hosts that declared form elicitation** get a relayed `elicitation/create` and Jackline retries the upstream call with the answer.
+- **Legacy hosts without elicitation** get a pending approval at `/tool-approvals`.
+
+See [Upstream tool approvals](/mcp-approvals). URL-mode elicitation is not advertised toward upstreams.
 
 On the **legacy** `initialize` path, the SDK client is constructed with no extra capabilities, so Jackline does not claim elicitation, sampling, or roots toward the upstream.
 
