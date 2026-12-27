@@ -19,3 +19,4 @@ export * from "./notifications.js";
 export * from "./chatSettings.js";
 export * from "./agents.js";
 export * from "./platformEmailSettings.js";
+export * from "./toolApprovals.js";

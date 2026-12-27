@@ -78,6 +78,8 @@ When an upstream access token goes stale and a refresh token is available, the g
 
 Do not re-run Jackline login — or wipe the stored Jackline credential — for upstream expiry. That only refreshes the gateway session. See [Harness re-auth](/harness-reauth) for Cursor / Grok / other hosts.
 
+Google Workspace write tools may also pause for user confirmation. See [Upstream tool approvals](/mcp-approvals).
+
 ## Personal CLI alternative
 
 For a laptop-only gateway without the control-plane UI, see [`apps/cli/README.md`](https://github.com/kvpendergast/jackline/blob/main/apps/cli/README.md) (`jackline init` → `jackline serve` → paste the printed snippet into Cursor).

@@ -58,6 +58,8 @@ GET /api/v1/settings/invites                             tenant permission invit
 GET /api/v1/settings/sso                                 tenant permission sso:manage                                owner
 GET /api/v1/signup/status                                public public "Signup screen checks whether organization signup is open" -
 GET /api/v1/sso/providers                                public public "Login screen lists enabled SSO providers before sign-in" -
+GET /api/v1/tool-approvals                               tenant selfService "Caller's own upstream tool approvals (filtered by user id)" -
+GET /api/v1/tool-approvals/:id                           tenant selfService "Caller's own upstream tool approvals (filtered by user id)" -
 GET /api/v1/tools                                        tenant permission tools:read                                owner,admin,team_admin,member
 GET /api/v1/tools/:id                                    tenant permission tools:read                                owner,admin,team_admin,member
 GET /api/v1/users                                        tenant permission members:read                              owner,admin,team_admin,member
@@ -118,6 +120,7 @@ POST /api/v1/settings/invites                            tenant permission invit
 POST /api/v1/settings/scim/token                         tenant permission scim:manage                               owner
 POST /api/v1/signup                                      public public "Creates an organization and its first user (rate limited)" -
 POST /api/v1/signup/social                               public selfService "Signed-in social-login user creates their own organization" -
+POST /api/v1/tool-approvals/:id/decide                   tenant selfService "Caller's own upstream tool approvals (filtered by user id)" -
 POST /api/v1/tools                                       tenant permission tools:create                              owner,admin
 POST /api/v1/trust-grants/:id/revoke                     tenant permission agents:manage_trust                       owner,admin,team_admin,member
 POST /api/v1/trust/exchange                              public public "A2A peer exchanges knock credentials for a grant token; authenticates itself" -

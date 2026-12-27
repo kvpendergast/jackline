@@ -98,23 +98,48 @@ export {
   MCP_ERROR_HEADER_MISMATCH,
   MCP_ERROR_UNSUPPORTED_PROTOCOL_VERSION,
   MCP_ERROR_URL_ELICITATION_REQUIRED,
+  MCP_ERROR_MISSING_CLIENT_CAPABILITY,
+  isRecord,
+  type JsonRpcRequest,
 } from "./mcp/mcpProtocol.js";
 export { handleDualEraMcpHttp } from "./mcp/dualEraServer.js";
 export {
   connectMcpHttpClient,
   McpHttpAuthError,
+  McpMissingCapabilityError,
   type McpHttpSession,
   type McpListedTool,
   type McpCallToolResult,
 } from "./mcp/modernClient.js";
 export {
+  advertisedCapabilityPaths,
+  implementedUpstreamClientCapabilities,
+  missingCapabilityMessage,
+  UPSTREAM_CLIENT_CAPABILITY_HANDLERS,
+} from "./mcp/clientCapabilities.js";
+export {
   classifyDownstreamMcpProtocol,
   modernRequestHeaders,
   modernRequestMeta,
+  clientSupportsFormElicitation,
+  clientSupportsUrlElicitation,
+  isModernProtocolVersion,
+  readModernMeta,
+  requestProtocolVersionHint,
   type DownstreamMcpProtocol,
   type McpProtocolEra,
 } from "./mcp/mcpHttp.js";
 export { readJsonBody } from "./mcp/jsonRpcHttp.js";
+export {
+  MCP_RESULT_TYPE_COMPLETE,
+  MCP_RESULT_TYPE_INPUT_REQUIRED,
+  elicitationChoices,
+  firstFormElicitation,
+  isInputRequiredResult,
+  readInputRequests,
+  type McpInputRequest,
+  type McpInputRequiredResult,
+} from "./mcp/inputRequired.js";
 
 export { escapeHtml } from "./html/escapeHtml.js";
 export {

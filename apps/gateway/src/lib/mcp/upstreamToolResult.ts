@@ -34,6 +34,9 @@ export function asCallToolResult(raw: {
   structuredContent?: unknown;
   isError?: unknown;
   _meta?: unknown;
+  resultType?: unknown;
+  inputRequests?: unknown;
+  requestState?: unknown;
 }): CallToolResult {
   const result = {
     content: Array.isArray(raw.content) ? raw.content : [],
@@ -47,6 +50,15 @@ export function asCallToolResult(raw: {
   }
   if (raw._meta && typeof raw._meta === "object" && !Array.isArray(raw._meta)) {
     result._meta = raw._meta as Record<string, unknown>;
+  }
+  if (typeof raw.resultType === "string") {
+    (result as { resultType?: string }).resultType = raw.resultType;
+  }
+  if (raw.inputRequests && typeof raw.inputRequests === "object") {
+    (result as { inputRequests?: unknown }).inputRequests = raw.inputRequests;
+  }
+  if (typeof raw.requestState === "string") {
+    (result as { requestState?: string }).requestState = raw.requestState;
   }
   return result;
 }
@@ -87,7 +99,16 @@ export async function callUpstreamTool(
   client: McpHttpSession,
   name: string,
   args: Record<string, unknown>,
+  mrtr?: {
+    inputResponses?: Record<string, unknown>;
+    requestState?: string;
+  },
 ): Promise<CallToolResult> {
-  const raw = await client.callTool({ name, arguments: args });
+  const raw = await client.callTool({
+    name,
+    arguments: args,
+    ...(mrtr?.inputResponses ? { inputResponses: mrtr.inputResponses } : {}),
+    ...(mrtr?.requestState != null ? { requestState: mrtr.requestState } : {}),
+  });
   return asCallToolResult(raw);
 }

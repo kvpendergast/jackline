@@ -6,6 +6,7 @@ import {
   BadRequestError,
   formatAccountList,
   JacklineError,
+  McpMissingCapabilityError,
   NotFoundError,
   resolveUpstreamAccount,
   stripAccountArg,
@@ -78,6 +79,11 @@ function toolResultErrorText(result: CallToolResult): string {
  * refresh-retried inside {@link connectUpstream}; only a tools/call that the
  * upstream rejects as unauthorized is flagged `authRejected` for one retry.
  */
+export type ProxyMrtr = {
+  inputResponses?: Record<string, unknown>;
+  requestState?: string;
+};
+
 async function attemptMcpToolCall(
   ctx: GatewayConnectionContext,
   tool: Pick<AllowedMcpTool, "toolId" | "serverId" | "name">,
@@ -86,6 +92,7 @@ async function attemptMcpToolCall(
   args: Record<string, unknown>,
   forceRefresh: boolean,
   auth?: UpstreamAuthOptions,
+  mrtr?: ProxyMrtr,
 ): Promise<Result<CallToolResult, UpstreamAttemptFailure>> {
   return withSpan(otelConfig, {
     name: "jackline.upstream.mcp.call",
@@ -107,6 +114,7 @@ async function attemptMcpToolCall(
         args,
         forceRefresh,
         auth,
+        mrtr,
       );
       if (attempt.isErr()) {
         setSpanAttributes({
@@ -127,6 +135,7 @@ async function attemptMcpToolCallUntraced(
   args: Record<string, unknown>,
   forceRefresh: boolean,
   auth?: UpstreamAuthOptions,
+  mrtr?: ProxyMrtr,
 ): Promise<Result<CallToolResult, UpstreamAttemptFailure>> {
   const connected = await connectUpstream(
     ctx.log,
@@ -196,7 +205,25 @@ async function attemptMcpToolCallUntraced(
       connected.value.client,
       toolName,
       args,
+      mrtr,
     );
+
+    if (
+      (result as { resultType?: string }).resultType === "input_required"
+    ) {
+      await touchServerHealth(server.id, "healthy");
+      ctx.log.info(
+        {
+          toolId: tool.toolId,
+          serverId: server.id,
+          upstreamName: toolName,
+          jacklineName: tool.name,
+          ...protocolFields,
+        },
+        "proxyToolCall input_required",
+      );
+      return ok(result);
+    }
 
     if (result.isError) {
       await touchServerHealth(server.id, "unhealthy");
@@ -230,6 +257,22 @@ async function attemptMcpToolCallUntraced(
     );
     return ok(result);
   } catch (cause) {
+    if (cause instanceof McpMissingCapabilityError) {
+      await touchServerHealth(server.id, "healthy");
+      ctx.log.warn(
+        {
+          toolId: tool.toolId,
+          serverId: server.id,
+          requiredCapabilities: cause.requiredCapabilities ?? null,
+          ...protocolFields,
+        },
+        "proxyToolCall missing client capability",
+      );
+      return ok({
+        content: [{ type: "text", text: cause.message }],
+        isError: true,
+      });
+    }
     await touchServerHealth(server.id, "unhealthy");
     const jacklineErr = formatUpstreamError(cause, "call");
     ctx.log.warn(
@@ -249,10 +292,20 @@ async function proxyMcpToolCall(
   toolName: string,
   args: Record<string, unknown>,
   auth?: UpstreamAuthOptions,
+  mrtr?: ProxyMrtr,
 ): Promise<Result<CallToolResult, JacklineError>> {
   return callWithAuthRetry({
     attempt: (forceRefresh) =>
-      attemptMcpToolCall(ctx, tool, server, toolName, args, forceRefresh, auth),
+      attemptMcpToolCall(
+        ctx,
+        tool,
+        server,
+        toolName,
+        args,
+        forceRefresh,
+        auth,
+        mrtr,
+      ),
     expiredError: () => upstreamExpiredCredentialError(server),
     rejectedAfterRefresh: (retry) =>
       upstreamTokenRejectedError(server, retry.error),
@@ -286,6 +339,7 @@ export async function proxyToolCall(
   ctx: GatewayConnectionContext,
   tool: Pick<AllowedMcpTool, "toolId" | "serverId" | "name" | "synthetic">,
   args: Record<string, unknown>,
+  mrtr?: ProxyMrtr,
 ): Promise<Result<CallToolResult, JacklineError>> {
   const { tenantId } = ctx;
 
@@ -386,8 +440,12 @@ export async function proxyToolCall(
       row.toolName,
       prepared.value.args,
       prepared.value.auth,
+      mrtr,
     );
     if (proxied.isErr()) return proxied;
+    if ((proxied.value as { resultType?: string }).resultType === "input_required") {
+      return proxied;
+    }
     return ok(await finishAccountCall(proxied.value, prepared.value.account));
   }
 

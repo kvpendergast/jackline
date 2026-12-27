@@ -18,7 +18,7 @@ import {
   listAllowedMcpTools,
 } from "../policy/listAllowedTools.js";
 import { advertiseMcpTools } from "./advertiseMcpTools.js";
-import { proxyToolCall } from "./proxyToolCall.js";
+import { executeGatewayToolCall } from "./inputRequiredFlow.js";
 import { throwUpstreamUrlElicitation } from "./upstreamClient.js";
 
 function outcomeFromProxyError(error: JacklineError): AuditOutcome {
@@ -76,7 +76,7 @@ export async function createJacklineMcpServer(
         inputSchema: tool.inputSchema,
         ...(tool.annotations ? { annotations: tool.annotations } : {}),
       },
-      async (args) =>
+      async (args, extra) =>
         withSpan(otelConfig, {
           name: "jackline.tool.call",
           tracerName: "jackline-gateway",
@@ -95,7 +95,13 @@ export async function createJacklineMcpServer(
           fn: async () => {
             const started = Date.now();
             const requestArgs = args as Record<string, unknown>;
-            const proxied = await proxyToolCall(ctx, tool, requestArgs);
+            const proxied = await executeGatewayToolCall({
+              ctx,
+              tool,
+              args: requestArgs,
+              server,
+              relatedRequestId: extra.requestId,
+            });
             const latencyMs = Date.now() - started;
 
             if (proxied.isErr()) {
@@ -163,7 +169,13 @@ export async function createJacklineMcpServer(
               toolName: tool.name,
               serverId: tool.serverId,
               outcome: "allow",
-              reason: ctx.auditReason,
+              reason:
+                (proxied.value as { resultType?: string }).resultType ===
+                "input_required"
+                  ? ctx.auditReason
+                    ? `${ctx.auditReason}; input_required`
+                    : "input_required"
+                  : ctx.auditReason,
               requestId: ctx.requestId,
               latencyMs,
               toolArgs: requestArgs,

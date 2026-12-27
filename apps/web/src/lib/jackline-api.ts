@@ -505,6 +505,22 @@ export const jacklineApi = {
       { tenantId, method: "POST" },
     ),
 
+  listToolApprovals: (tenantId: string) =>
+    api<{ items: import("@jackline/shared").PublicToolApproval[] }>(
+      "/api/v1/tool-approvals",
+      { tenantId },
+    ),
+
+  decideToolApproval: (
+    tenantId: string,
+    id: string,
+    body: import("@jackline/shared").DecideToolApprovalBody,
+  ) =>
+    api<import("@jackline/shared").PublicToolApproval>(
+      `/api/v1/tool-approvals/${id}/decide`,
+      { tenantId, method: "POST", body },
+    ),
+
   listNotifications: (tenantId: string) =>
     api<{
       items: import("@jackline/shared").PublicNotification[];

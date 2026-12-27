@@ -201,8 +201,15 @@
     {
       "idx": 28,
       "version": "7",
-      "when": 1798377742315,
-      "tag": "0028_mcp_protocol_observability",
+      "when": 1798376335450,
+      "tag": "0028_yummy_gargoyle",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798378513987,
+      "tag": "0029_mcp_protocol_observability",
       "breakpoints": true
     }
   ]

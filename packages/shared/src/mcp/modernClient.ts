@@ -9,10 +9,15 @@ import {
 } from "./jsonRpcHttp.js";
 import {
   isRecord,
+  MCP_ERROR_MISSING_CLIENT_CAPABILITY,
   MCP_ERROR_UNSUPPORTED_PROTOCOL_VERSION,
   MCP_PROTOCOL_2026_07_28,
   type McpServerInfo,
 } from "./mcpProtocol.js";
+import {
+  implementedUpstreamClientCapabilities,
+  missingCapabilityMessage,
+} from "./clientCapabilities.js";
 
 export type McpListedTool = {
   name: string;
@@ -40,6 +45,8 @@ export type McpHttpSession = {
   callTool: (params: {
     name: string;
     arguments?: Record<string, unknown>;
+    inputResponses?: Record<string, unknown>;
+    requestState?: string;
   }) => Promise<McpCallToolResult>;
   close: () => Promise<void>;
 };
@@ -58,6 +65,16 @@ export class McpHttpAuthError extends Error {
     super(message);
     this.name = "McpHttpAuthError";
     this.status = status;
+  }
+}
+
+export class McpMissingCapabilityError extends Error {
+  readonly code = -32021;
+  readonly requiredCapabilities: unknown;
+  constructor(message: string, requiredCapabilities: unknown) {
+    super(message);
+    this.name = "McpMissingCapabilityError";
+    this.requiredCapabilities = requiredCapabilities;
   }
 }
 
@@ -163,6 +180,18 @@ function createModernSession(options: ConnectMcpHttpOptions): McpHttpSession {
     const payload = await readJsonRpcHttpResponse(response);
     const failure = asJsonRpcFailure(payload);
     if (failure) {
+      if (failure.error.code === MCP_ERROR_MISSING_CLIENT_CAPABILITY) {
+        const required = isRecord(failure.error.data)
+          ? failure.error.data["requiredCapabilities"]
+          : undefined;
+        throw new McpMissingCapabilityError(
+          missingCapabilityMessage({
+            requiredCapabilities: required,
+            upstreamMessage: failure.error.message,
+          }),
+          required,
+        );
+      }
       throw new Error(
         `MCP ${method} failed (${failure.error.code}): ${failure.error.message}`,
       );
@@ -203,26 +232,21 @@ function createModernSession(options: ConnectMcpHttpOptions): McpHttpSession {
       return listed;
     },
     callTool: async (params) => {
-      const result = await rpc(
-        "tools/call",
-        {
-          name: params.name,
-          arguments: params.arguments ?? {},
-        },
-        params.name,
-      );
+      const rpcParams: Record<string, unknown> = {
+        name: params.name,
+        arguments: params.arguments ?? {},
+      };
+      // 2026-07-28 MRTR retry: inputResponses + requestState sit on params,
+      // not inside arguments or _meta (Google Workspace MCP elicitation).
+      if (params.inputResponses) rpcParams["inputResponses"] = params.inputResponses;
+      if (params.requestState != null) rpcParams["requestState"] = params.requestState;
+      const result = await rpc("tools/call", rpcParams, params.name);
       const callResult = result as McpCallToolResult;
-      if (!Array.isArray(callResult.content)) {
+      if (
+        callResult.resultType !== "input_required" &&
+        !Array.isArray(callResult.content)
+      ) {
         callResult.content = [];
-      }
-      if (callResult.resultType === "input_required" && callResult.isError !== true) {
-        callResult.isError = true;
-        callResult.content = [
-          {
-            type: "text",
-            text: "Upstream MCP server requires additional input",
-          },
-        ];
       }
       return callResult;
     },
@@ -242,7 +266,10 @@ async function postModern(
 ): Promise<Response> {
   const params = {
     ...(rpc.params ?? {}),
-    _meta: modernRequestMeta({ clientInfo: options.clientInfo }),
+    _meta: modernRequestMeta({
+      clientInfo: options.clientInfo,
+      clientCapabilities: implementedUpstreamClientCapabilities(),
+    }),
   };
   return fetchImpl(options.url, {
     method: "POST",
