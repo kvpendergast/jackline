@@ -29,6 +29,10 @@ export const PublicConnectionSchema = z.strictObject({
   lastUsedAt: z.iso.datetime().nullable(),
   /** Most recent gateway tool call that was allowed (outcome != deny). */
   lastAllowedAt: z.iso.datetime().nullable(),
+  /** Last MCP protocol version declared by this downstream client. */
+  lastClientProtocolVersion: z.string().nullable(),
+  /** Last MCP era declared by this downstream client. */
+  lastClientProtocolEra: z.enum(["modern", "legacy"]).nullable(),
 });
 
 export const PublicConnectionDetailSchema = PublicConnectionSchema.extend({

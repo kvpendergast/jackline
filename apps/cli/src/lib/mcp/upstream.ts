@@ -160,6 +160,7 @@ async function openUpstream(
         }
         return {
           era: "legacy" as const,
+          protocolVersion: transport.protocolVersion ?? "2025-11-25",
           listTools: async (params) => listLegacyTools(sdkClient, params),
           callTool: async (call) =>
             callLegacyTool(sdkClient, call.name, call.arguments ?? {}),

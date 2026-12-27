@@ -21,6 +21,13 @@ export const PublicServerSchema = z.strictObject({
   kind: ServerKindSchema,
   status: ServerStatusSchema,
   health: ServerHealthSchema,
+  /**
+   * Last MCP protocol version Jackline negotiated with this upstream.
+   * Null until the first successful MCP connect (tool call, schema fetch, or sync).
+   */
+  lastNegotiatedProtocolVersion: z.string().nullable(),
+  /** Last MCP era negotiated with this upstream. Null until first connect. */
+  lastNegotiatedProtocolEra: z.enum(["modern", "legacy"]).nullable(),
   connectorKey: z.string().nullable(),
   docsUrl: z.string().nullable(),
   oauthAuthorizeUrl: z.string().nullable(),

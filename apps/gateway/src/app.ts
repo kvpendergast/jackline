@@ -10,12 +10,14 @@ import {
 import {
   ErrorCode,
   getConfig,
+  classifyDownstreamMcpProtocol,
   handleDualEraMcpHttp,
   JacklineError,
   mcpOauthIssuerUrl,
   publicApiBaseUrl,
   publicMcpUrl,
   RateLimitedError,
+  readJsonBody,
 } from "@jackline/shared";
 import {
   recordSpanException,
@@ -25,6 +27,8 @@ import { writeAuditEvent } from "./lib/audit/writeAuditEvent.js";
 import { requireConnection } from "./lib/auth/requireConnection.js";
 import type { GatewayEnv } from "./lib/auth/types.js";
 import { createJacklineMcpServer } from "./lib/mcp/createJacklineMcpServer.js";
+import { mcpProtocolLogFields } from "./lib/mcp/protocolLogFields.js";
+import { recordConnectionClientProtocol } from "./lib/mcp/protocolObservability.js";
 import { requestMiddleware } from "./lib/observability.js";
 import { getQuotaLimiter } from "./lib/quotas.js";
 
@@ -145,8 +149,40 @@ app.use("/mcp", async (c, next) => {
 
 app.all("/mcp", async (c) => {
   const gatewayContext = c.get("gatewayContext");
+  const inbound = c.req.raw;
+  let body: unknown = null;
+  if (inbound.method === "POST") {
+    const parsed = await readJsonBody(inbound.clone());
+    if (parsed.ok) body = parsed.body;
+  }
+  const downstream = classifyDownstreamMcpProtocol(inbound.headers, body);
+  gatewayContext.clientProtocolVersion = downstream.protocolVersion;
+  gatewayContext.clientProtocolEra = downstream.era;
+  const protocolFields = mcpProtocolLogFields({
+    clientProtocolVersion: downstream.protocolVersion,
+    clientProtocolEra: downstream.era,
+  });
+  gatewayContext.log = gatewayContext.log.child(protocolFields);
+  const requestContext = c.get("requestContext");
+  c.set("requestContext", {
+    ...requestContext,
+    log: requestContext.log.child(protocolFields),
+  });
+  c.set("gatewayContext", gatewayContext);
+  setSpanAttributes({
+    "jackline.mcp.client_protocol_version": downstream.protocolVersion ?? "",
+    "jackline.mcp.client_protocol_era": downstream.era,
+  });
+  gatewayContext.log.info(protocolFields, "mcp request");
+  await recordConnectionClientProtocol(
+    gatewayContext.log,
+    gatewayContext.tenantId,
+    gatewayContext.connection.id,
+    downstream.protocolVersion,
+    downstream.era,
+  );
   return handleDualEraMcpHttp({
-    request: c.req.raw,
+    request: inbound,
     serverInfo: { name: "jackline", version: "0.0.0" },
     capabilities: { tools: {} },
     cacheScope: "private",

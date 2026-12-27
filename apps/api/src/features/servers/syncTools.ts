@@ -393,6 +393,7 @@ async function syncMcpTools(
         }
         return {
           era: "legacy" as const,
+          protocolVersion: transport.protocolVersion ?? "2025-11-25",
           listTools: async (params) =>
             sdkClient.listTools(
               params?.cursor ? { cursor: params.cursor } : undefined,
@@ -410,6 +411,20 @@ async function syncMcpTools(
       },
     });
     closeClient = client.close;
+    try {
+      await db
+        .update(servers)
+        .set({
+          lastNegotiatedProtocolVersion: client.protocolVersion,
+          lastNegotiatedProtocolEra: client.era,
+        })
+        .where(and(eq(servers.id, server.id), eq(servers.tenantId, tenantId)));
+    } catch (cause) {
+      log.warn(
+        { err: cause, serverId: server.id, tenantId },
+        "syncMcpTools failed to persist negotiated protocol version",
+      );
+    }
     listed = {
       tools: await listAllUpstreamTools((cursor) =>
         client.listTools(cursor ? { cursor } : undefined),

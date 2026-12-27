@@ -31,6 +31,8 @@ export type McpCallToolResult = {
 
 export type McpHttpSession = {
   era: "modern" | "legacy";
+  /** Protocol version this session actually speaks with the upstream. */
+  protocolVersion: string;
   listTools: (params?: { cursor?: string }) => Promise<{
     tools: McpListedTool[];
     nextCursor?: string | undefined;
@@ -174,6 +176,7 @@ function createModernSession(options: ConnectMcpHttpOptions): McpHttpSession {
 
   return {
     era: "modern",
+    protocolVersion: MCP_PROTOCOL_2026_07_28,
     listTools: async (params) => {
       const result = await rpc(
         "tools/list",

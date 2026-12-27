@@ -27,6 +27,8 @@ function server(
     kind: "mcp",
     status: "active",
     health: "unknown",
+    lastNegotiatedProtocolVersion: null,
+    lastNegotiatedProtocolEra: null,
     source: "custom",
     credentialMode: "shared",
     connectorKey: null,

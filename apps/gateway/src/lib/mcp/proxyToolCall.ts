@@ -48,6 +48,7 @@ import {
   listUpstreamAccountsByServer,
   touchUpstreamAccountUsed,
 } from "./upstreamAccounts.js";
+import { mcpProtocolLogFields } from "./protocolLogFields.js";
 
 async function touchServerHealth(
   serverId: string,
@@ -144,6 +145,15 @@ async function attemptMcpToolCallUntraced(
   }
 
   const usedAuth = connected.value.auth;
+  ctx.upstreamProtocolVersion = connected.value.client.protocolVersion;
+  ctx.upstreamProtocolEra = connected.value.client.era;
+  const protocolFields = mcpProtocolLogFields({
+    clientProtocolVersion: ctx.clientProtocolVersion,
+    clientProtocolEra: ctx.clientProtocolEra,
+    serverId: server.id,
+    upstreamProtocolVersion: connected.value.client.protocolVersion,
+    upstreamProtocolEra: connected.value.client.era,
+  });
   const attemptNo = forceRefresh ? 2 : 1;
   const authRejected = (e: JacklineError) =>
     server.authMethod === "oauth" &&
@@ -167,6 +177,7 @@ async function attemptMcpToolCallUntraced(
           upstreamAccountId: usedAuth?.upstreamAccountId ?? null,
           requestedAccountId: auth?.accountId ?? null,
           refreshed: usedAuth?.refreshed ?? null,
+          ...protocolFields,
         },
         "proxyToolCall upstream rejected bearer",
       );
@@ -195,6 +206,7 @@ async function attemptMcpToolCallUntraced(
           toolId: tool.toolId,
           serverId: server.id,
           detail: sanitizeUpstreamErrorDetail(detail),
+          ...protocolFields,
         },
         "proxyToolCall upstream isError",
       );
@@ -212,6 +224,7 @@ async function attemptMcpToolCallUntraced(
         serverId: server.id,
         upstreamName: toolName,
         jacklineName: tool.name,
+        ...protocolFields,
       },
       "proxyToolCall ok",
     );
@@ -220,7 +233,7 @@ async function attemptMcpToolCallUntraced(
     await touchServerHealth(server.id, "unhealthy");
     const jacklineErr = formatUpstreamError(cause, "call");
     ctx.log.warn(
-      { err: cause, toolId: tool.toolId, serverId: server.id },
+      { err: cause, toolId: tool.toolId, serverId: server.id, ...protocolFields },
       "proxyToolCall failed",
     );
     return err(await failure(jacklineErr, upstreamHttpStatusFromError(cause)));

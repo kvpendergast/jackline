@@ -108,9 +108,13 @@ export {
   type McpCallToolResult,
 } from "./mcp/modernClient.js";
 export {
+  classifyDownstreamMcpProtocol,
   modernRequestHeaders,
   modernRequestMeta,
+  type DownstreamMcpProtocol,
+  type McpProtocolEra,
 } from "./mcp/mcpHttp.js";
+export { readJsonBody } from "./mcp/jsonRpcHttp.js";
 
 export { escapeHtml } from "./html/escapeHtml.js";
 export {
