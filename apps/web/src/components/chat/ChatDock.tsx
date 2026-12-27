@@ -23,6 +23,7 @@ import { ApiError } from "@/lib/api";
 import { jacklineApi } from "@/lib/jackline-api";
 import { cn } from "@/lib/utils";
 import { ChatMarkdown } from "@/components/chat/ChatMarkdown";
+import { ToolApprovalBanner } from "@/components/jackline/ToolApprovalBanner";
 import { useChatAutoScroll } from "@/components/chat/useChatAutoScroll";
 import { useIsDesktop } from "@/hooks/use-media-query";
 
@@ -212,6 +213,7 @@ function ChatPanel({
   isLoading,
   stop,
   error,
+  tenantId,
 }: {
   layout: Layout;
   onLayoutChange: (layout: Layout) => void;
@@ -223,6 +225,7 @@ function ChatPanel({
   isLoading: boolean;
   stop: () => void;
   error: Error | null;
+  tenantId: string;
 }) {
   const [input, setInput] = useState("");
   const { scrollRef, onScroll } = useChatAutoScroll([messages, isLoading, layout]);
@@ -295,6 +298,8 @@ function ChatPanel({
           </Button>
         </div>
       </div>
+
+      <ToolApprovalBanner tenantId={tenantId} />
 
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border bg-card px-4 py-2">
         <span className="section-label">{toolsAllowed.length} tools</span>
@@ -533,6 +538,7 @@ function ChatDockInner({ tenantId }: { tenantId: string }) {
           isLoading={isLoading}
           stop={stop}
           error={error ?? null}
+          tenantId={tenantId}
         />
       </ChatOverlay>
     </>

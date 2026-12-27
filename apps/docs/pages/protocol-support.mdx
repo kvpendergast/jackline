@@ -49,11 +49,11 @@ The 2026-07-28 transport is used only when the upstream supports `2026-07-28`. I
 
 Jackline advertises only the **client** capabilities it has implemented end to end for the negotiated revision.
 
+On the **2026-07-28** path, each upstream request carries `clientCapabilities` in `_meta`. Today that set is `elicitation: { form: {} }`. Form elicitation is implemented: Jackline can complete an upstream `input_required` round trip. See [Upstream tool approvals](/mcp-approvals). URL-mode elicitation is not advertised toward upstreams.
+
 On the **legacy** `initialize` path, the SDK client is constructed with no extra capabilities, so Jackline does not claim elicitation, sampling, or roots toward the upstream.
 
-On the **2026-07-28** path, each request carries `clientCapabilities` in `_meta`.
-
-**Known issue:** Jackline currently advertises `elicitation: { form: {}, url: {} }` to 2026-07-28 upstreams before form-elicitation passthrough is implemented. An upstream `input_required` result is surfaced as a tool error (`Upstream MCP server requires additional input`) rather than being forwarded to the host. A fix is in progress so advertised capabilities match what Jackline can actually complete.
+If an upstream still rejects a call with `-32021 MissingRequiredClientCapability`, the tool error names the missing capability.
 
 URL elicitation **from Jackline to the host** (My Access reconnect) is implemented: legacy clients receive `-32042`; 2026-07-28 clients that declared `elicitation.url` receive `input_required`. See [Harness re-auth](/harness-reauth).
 

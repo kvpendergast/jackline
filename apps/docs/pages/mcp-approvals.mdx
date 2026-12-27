@@ -1,0 +1,32 @@
+---
+title: Upstream tool approvals
+---
+
+Some MCP servers — including Google Workspace Calendar and Gmail on `/mcp/v1` — pause write tools until the user confirms. On protocol **2026-07-28** that pause is an `input_required` result (`inputRequests` + opaque `requestState`), not a tool error. Jackline's gateway now completes that round trip.
+
+## Modern clients (2026-07-28)
+
+If your host speaks `server/discover` and protocol `2026-07-28`:
+
+1. Jackline forwards the upstream `input_required` result.
+2. `requestState` is sealed and bound to your user, connection, server, tool, and arguments, with a short expiry.
+3. Retry the same `tools/call` with `inputResponses` and the sealed `requestState`. Jackline unwraps the state and sends the original upstream `requestState` back to the server.
+
+Tampered, expired, or reused state is rejected.
+
+Jackline advertises only upstream client capabilities it implements end to end. Today that is form elicitation on protocol 2026-07-28. URL-mode elicitation is not advertised upstream. If an upstream still rejects a call with `-32021 MissingRequiredClientCapability`, the tool error names the missing capability.
+
+## Jackline Chat, hosted agents, and older clients
+
+Clients that still use the `initialize` handshake cannot receive `input_required`.
+
+- If the client declared **form elicitation**, Jackline relays the upstream form as legacy `elicitation/create` and retries the upstream call with the answer.
+- Otherwise Jackline records a **pending tool approval** for the calling user and waits briefly. Approve or decline in **Tool approvals** (also shown in Chat). Approvals expire after 30 minutes, belong only to that user, and are single-use.
+
+If the wait times out, the tool result explains that approval is needed and links to `/tool-approvals`. After you decide, retry the tool.
+
+## Related
+
+- [Connect Cursor](/connect-cursor)
+- [Harness re-auth](/harness-reauth)
+- [Protocol support](/protocol-support)

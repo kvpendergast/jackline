@@ -25,6 +25,7 @@ const config: ZudokuConfig = {
         "/connect-cursor",
         "/protocol-support",
         "/harness-reauth",
+        "/mcp-approvals",
         "/authentication",
         "/mcp-oauth",
         "/shared-oauth-apps",
