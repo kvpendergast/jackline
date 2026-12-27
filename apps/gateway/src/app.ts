@@ -10,6 +10,7 @@ import {
 import {
   ErrorCode,
   getConfig,
+  classifyDownstreamMcpProtocol,
   handleDualEraMcpHttp,
   JacklineError,
   mcpOauthIssuerUrl,
@@ -25,6 +26,8 @@ import { writeAuditEvent } from "./lib/audit/writeAuditEvent.js";
 import { requireConnection } from "./lib/auth/requireConnection.js";
 import type { GatewayEnv } from "./lib/auth/types.js";
 import { createJacklineMcpServer } from "./lib/mcp/createJacklineMcpServer.js";
+import { mcpProtocolLogFields } from "./lib/mcp/protocolLogFields.js";
+import { recordConnectionClientProtocol } from "./lib/mcp/protocolObservability.js";
 import {
   downstreamSupportsFormElicitation,
   isJsonRpcClientResponse,
@@ -202,6 +205,32 @@ app.all("/mcp", async (c) => {
       body = undefined;
     }
   }
+  const downstream = classifyDownstreamMcpProtocol(raw.headers, body ?? null);
+  gatewayContext.clientProtocolVersion = downstream.protocolVersion;
+  gatewayContext.clientProtocolEra = downstream.era;
+  const protocolFields = mcpProtocolLogFields({
+    clientProtocolVersion: downstream.protocolVersion,
+    clientProtocolEra: downstream.era,
+  });
+  gatewayContext.log = gatewayContext.log.child(protocolFields);
+  const requestContext = c.get("requestContext");
+  c.set("requestContext", {
+    ...requestContext,
+    log: requestContext.log.child(protocolFields),
+  });
+  c.set("gatewayContext", gatewayContext);
+  setSpanAttributes({
+    "jackline.mcp.client_protocol_version": downstream.protocolVersion ?? "",
+    "jackline.mcp.client_protocol_era": downstream.era,
+  });
+  gatewayContext.log.info(protocolFields, "mcp request");
+  await recordConnectionClientProtocol(
+    gatewayContext.log,
+    gatewayContext.tenantId,
+    gatewayContext.connection.id,
+    downstream.protocolVersion,
+    downstream.era,
+  );
 
   if (isJsonRpcClientResponse(body)) {
     const live = inflightByConnection.get(gatewayContext.connection.id);

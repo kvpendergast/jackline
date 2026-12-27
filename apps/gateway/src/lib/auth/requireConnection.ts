@@ -106,6 +106,10 @@ export const requireConnection: MiddlewareHandler<GatewayEnv> = async (
       clientId: connection.clientId,
       userId: connection.userId,
     }),
+    clientProtocolVersion: null,
+    clientProtocolEra: null,
+    upstreamProtocolVersion: null,
+    upstreamProtocolEra: null,
   });
 
   await next();

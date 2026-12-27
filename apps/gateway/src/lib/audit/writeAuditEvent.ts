@@ -18,6 +18,10 @@ export type WriteAuditEventInput = AuditPayloadInput & {
   reason: string | null;
   requestId: string;
   latencyMs: number;
+  clientProtocolVersion?: string | null;
+  clientProtocolEra?: string | null;
+  upstreamProtocolVersion?: string | null;
+  upstreamProtocolEra?: string | null;
 };
 
 function capturePayloadsEnabled(): boolean {
@@ -49,6 +53,10 @@ export async function writeAuditEvent(
       latencyMs: meta.latencyMs,
       requestArgs: payload.requestArgs,
       responseBody: payload.responseBody,
+      clientProtocolVersion: meta.clientProtocolVersion ?? null,
+      clientProtocolEra: meta.clientProtocolEra ?? null,
+      upstreamProtocolVersion: meta.upstreamProtocolVersion ?? null,
+      upstreamProtocolEra: meta.upstreamProtocolEra ?? null,
     });
   } catch (cause) {
     // Tool arguments and upstream responses can hold user data or tokens, so

@@ -125,6 +125,12 @@ function toPublicServer(
     kind: row.kind,
     status: row.status,
     health: row.health,
+    lastNegotiatedProtocolVersion: row.lastNegotiatedProtocolVersion,
+    lastNegotiatedProtocolEra:
+      row.lastNegotiatedProtocolEra === "modern" ||
+      row.lastNegotiatedProtocolEra === "legacy"
+        ? row.lastNegotiatedProtocolEra
+        : null,
     connectorKey: row.connectorKey,
     docsUrl: row.docsUrl,
     oauthAuthorizeUrl: row.oauthAuthorizeUrl,

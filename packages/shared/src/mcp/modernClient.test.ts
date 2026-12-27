@@ -40,6 +40,7 @@ function readBody(req: import("node:http").IncomingMessage): Promise<string> {
 
 const legacySession: McpHttpSession = {
   era: "legacy",
+  protocolVersion: "2025-11-25",
   listTools: async () => ({ tools: [{ name: "legacy_tool" }] }),
   callTool: async () => ({ content: [{ type: "text", text: "legacy" }] }),
   close: async () => undefined,
@@ -102,6 +103,7 @@ describe("connectMcpHttpClient", () => {
         },
       });
       assert.equal(session.era, "modern");
+      assert.equal(session.protocolVersion, "2026-07-28");
       const listed = await session.listTools();
       assert.equal(listed.tools[0]?.name, "modern_tool");
       assert.deepEqual(seen, ["server/discover", "tools/list"]);
@@ -137,6 +139,7 @@ describe("connectMcpHttpClient", () => {
       });
       assert.equal(fellBack, true);
       assert.equal(session.era, "legacy");
+      assert.equal(session.protocolVersion, "2025-11-25");
       const listed = await session.listTools();
       assert.equal(listed.tools[0]?.name, "legacy_tool");
     } finally {

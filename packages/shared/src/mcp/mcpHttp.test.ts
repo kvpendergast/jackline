@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  classifyDownstreamMcpProtocol,
   decodeMcpHeaderValue,
   encodeMcpHeaderValue,
   validateModernHeaders,
@@ -73,5 +74,40 @@ describe("validateModernHeaders", () => {
     const failure = validateModernHeaders(headers, call, meta);
     assert.ok(failure);
     assert.match(failure.message, /Mcp-Name/);
+  });
+});
+
+describe("classifyDownstreamMcpProtocol", () => {
+  it("reads the 2026-07-28 client from the protocol header", () => {
+    const classified = classifyDownstreamMcpProtocol(
+      new Headers({ "mcp-protocol-version": "2026-07-28" }),
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    );
+    assert.deepEqual(classified, {
+      era: "modern",
+      protocolVersion: "2026-07-28",
+    });
+  });
+
+  it("reads a legacy initialize protocolVersion", () => {
+    const classified = classifyDownstreamMcpProtocol(new Headers(), {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-11-25" },
+    });
+    assert.deepEqual(classified, {
+      era: "legacy",
+      protocolVersion: "2025-11-25",
+    });
+  });
+
+  it("treats a missing version as legacy with a null version", () => {
+    const classified = classifyDownstreamMcpProtocol(new Headers(), {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+    });
+    assert.deepEqual(classified, { era: "legacy", protocolVersion: null });
   });
 });

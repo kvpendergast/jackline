@@ -88,6 +88,9 @@ export async function createJacklineMcpServer(
             "jackline.tenant.id": ctx.tenantId,
             "jackline.connection.id": ctx.connection.id,
             "jackline.client.id": ctx.connection.clientId,
+            "jackline.mcp.client_protocol_version":
+              ctx.clientProtocolVersion ?? "",
+            "jackline.mcp.client_protocol_era": ctx.clientProtocolEra ?? "",
           },
           fn: async () => {
             const started = Date.now();
@@ -123,6 +126,10 @@ export async function createJacklineMcpServer(
                 requestId: ctx.requestId,
                 latencyMs,
                 toolArgs: requestArgs,
+                clientProtocolVersion: ctx.clientProtocolVersion,
+                clientProtocolEra: ctx.clientProtocolEra,
+                upstreamProtocolVersion: ctx.upstreamProtocolVersion,
+                upstreamProtocolEra: ctx.upstreamProtocolEra,
                 details: {
                   isError: true,
                   message: proxied.error.message,
@@ -173,6 +180,10 @@ export async function createJacklineMcpServer(
               latencyMs,
               toolArgs: requestArgs,
               toolResult: proxied.value,
+              clientProtocolVersion: ctx.clientProtocolVersion,
+              clientProtocolEra: ctx.clientProtocolEra,
+              upstreamProtocolVersion: ctx.upstreamProtocolVersion,
+              upstreamProtocolEra: ctx.upstreamProtocolEra,
             });
 
             return proxied.value;
