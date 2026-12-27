@@ -23,7 +23,7 @@ Clients (Cursor, Claude Code, internal agents) connect to Jackline as an MCP ser
 | Admin UI (`@jackline/web`) | Steel Lattice; Dashboard, Settings, Chat drawer, Servers quick-add catalog, connections, access requests, audit |
 | In-product Chat | TanStack AI on the API; tools via existing `/mcp` gateway; Settings → Chat (owner or admin) |
 | Connector presets | Linear, Notion, Atlassian, Google Workspace, Google Cloud (full remote MCP list), Google APIs, GitHub, Sentry, Robinhood Trading/Banking, Instacart |
-| MCP gateway (`@jackline/gateway`) | Streamable HTTP `/mcp`, policy filter, proxy, audit; upstream Zod schemas |
+| MCP gateway (`@jackline/gateway`) | Streamable HTTP `/mcp`, policy filter, proxy, audit; upstream Zod schemas. Dual-era MCP revisions: [Protocol support](apps/docs/pages/protocol-support.mdx) |
 | Tool sync | `POST /servers/:id/sync-tools` stores description + inputSchema |
 | Upstream auth | `api_key` + `oauth` (access token, client credentials, refresh); mTLS deferred |
 | Identity | OIDC SSO (Better Auth genericOAuth), SCIM Users, invites, team-scoped `team_admin` |
@@ -438,7 +438,7 @@ Mint returns `token` (`jkl_<secretId>.<secret>`) and an `mcp` snippet for Cursor
 
 One `gateway_token` per connection (schema unique). Rotate = revoke, then mint again.
 
-Gateway MCP (`GATEWAY_PORT`, default 8081) — Streamable HTTP at `/mcp`. Auth via minted connection credential. `tools/list` is policy-filtered; `tools/call` proxies to upstream MCP or custom HTTP APIs (`kind: api` tools with method/path bindings). Upstream secrets: `api_key` or `oauth`.
+Gateway MCP (`GATEWAY_PORT`, default 8081) — Streamable HTTP at `/mcp`. Auth via minted connection credential. `tools/list` is policy-filtered; `tools/call` proxies to upstream MCP or custom HTTP APIs (`kind: api` tools with method/path bindings). Upstream secrets: `api_key` or `oauth`. Clients may use MCP `2026-07-28` (`server/discover`) or the legacy `initialize` handshake; see [Protocol support](apps/docs/pages/protocol-support.mdx).
 
 ```bash
 # Initialize (example JSON-RPC)
@@ -447,6 +447,7 @@ curl -sS http://127.0.0.1:8081/mcp \
   -H 'content-type: application/json' \
   -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}' | jq .
+# Supported revisions and 2026-07-28 clients: apps/docs/pages/protocol-support.mdx
 
 # tools/list
 curl -sS http://127.0.0.1:8081/mcp \
