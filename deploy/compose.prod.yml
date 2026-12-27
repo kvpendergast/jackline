@@ -81,11 +81,14 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
-      interval: 10s
+      # 2s probes so a ready process is marked healthy within seconds.
+      # start_period still ignores failures during cold start; 60 retries keep
+      # ~120s of post-start failure budget (was 12 × 10s).
+      interval: 2s
       timeout: 3s
-      retries: 12
-      # Cold start (tsx + auth/redis) on a busy VM after image pull can exceed 20s.
+      retries: 60
       start_period: 60s
+      start_interval: 2s
     restart: unless-stopped
     logging: *default-logging
 
@@ -109,10 +112,11 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/health"]
-      interval: 10s
+      interval: 2s
       timeout: 3s
-      retries: 12
+      retries: 60
       start_period: 60s
+      start_interval: 2s
     restart: unless-stopped
     logging: *default-logging
 

@@ -51,6 +51,8 @@
 #   JACKLINE_BUILD_ON_VM  Set to 1 to build images on the VM instead of pulling
 #   JACKLINE_FORCE_ROLL Set to 1 to roll every service even when image and config match
 #   JACKLINE_DEPLOY_INNER  Set by systemd-run re-exec (do not set manually)
+#   JACKLINE_DEPLOY_STAGE  all (default) | pull | roll
+#                          CI uses pull, waits for the Cloud SQL backup, then roll.
 set -euo pipefail
 
 ROOT="${JACKLINE_ROOT:-/opt/jackline}"
@@ -60,6 +62,17 @@ ASKPASS=""
 COMPOSE_FILE="deploy/compose.prod.yml"
 COMPOSE_OTEL_FILE="deploy/compose.otel.yml"
 HEALTH_TIMEOUT="${JACKLINE_HEALTH_TIMEOUT:-240}"
+DEPLOY_STAGE="${JACKLINE_DEPLOY_STAGE:-all}"
+DISK_GUARD_KB="${JACKLINE_DISK_GUARD_KB:-2097152}"
+IMAGE_KEEP_HOURS="${JACKLINE_IMAGE_KEEP_HOURS:-168}"
+
+case "${DEPLOY_STAGE}" in
+  all|pull|roll) ;;
+  *)
+    echo "error: JACKLINE_DEPLOY_STAGE=${DEPLOY_STAGE} (want all, pull, or roll)" >&2
+    exit 1
+    ;;
+esac
 
 # Re-exec under systemd so a cancelled CI SSH session does not SIGKILL docker builds.
 if [[ -z "${JACKLINE_DEPLOY_INNER:-}" && -d /run/systemd/system ]] && command -v systemd-run >/dev/null 2>&1; then
@@ -80,7 +93,7 @@ if [[ -z "${JACKLINE_DEPLOY_INNER:-}" && -d /run/systemd/system ]] && command -v
   # Stale leftover unit can block a same-named transient start.
   systemctl stop jackline-deploy.service 2>/dev/null || true
   extra=()
-  for k in GIT_SHA GIT_REPO GIT_REF ENV_PROD_SRC GITHUB_TOKEN_FILE GITHUB_TOKEN JACKLINE_ROOT JACKLINE_HEALTH_TIMEOUT JACKLINE_BUILD_ON_VM JACKLINE_FORCE_ROLL; do
+  for k in GIT_SHA GIT_REPO GIT_REF ENV_PROD_SRC GITHUB_TOKEN_FILE GITHUB_TOKEN JACKLINE_ROOT JACKLINE_HEALTH_TIMEOUT JACKLINE_BUILD_ON_VM JACKLINE_FORCE_ROLL JACKLINE_DEPLOY_STAGE JACKLINE_DISK_GUARD_KB JACKLINE_IMAGE_KEEP_HOURS; do
     if [[ -n "${!k:-}" ]]; then
       extra+=(-E "${k}=${!k}")
     fi
@@ -125,7 +138,8 @@ cleanup() {
     shred -u "${ASKPASS}" 2>/dev/null || rm -f "${ASKPASS}"
   fi
   unset TOKEN GITHUB_TOKEN GIT_ASKPASS GIT_TERMINAL_PROMPT || true
-  if [[ -n "${GITHUB_TOKEN_FILE:-}" && -f "${GITHUB_TOKEN_FILE}" ]]; then
+  # Pull stage leaves the token for the later roll stage in the same CI deploy.
+  if [[ "${DEPLOY_STAGE}" != "pull" && -n "${GITHUB_TOKEN_FILE:-}" && -f "${GITHUB_TOKEN_FILE}" ]]; then
     shred -u "${GITHUB_TOKEN_FILE}" 2>/dev/null || rm -f "${GITHUB_TOKEN_FILE}"
   fi
 }
@@ -345,7 +359,7 @@ wait_healthy() {
       span_end "health-${label}" "${span_start}" 1
       return 1
     fi
-    sleep 2
+    sleep 1
   done
 }
 
@@ -1053,13 +1067,22 @@ ghcr_login() {
   span_end "ghcr-login" "${login_start}" 0
 }
 
-# Rolling deploys + failed pulls accumulate images/layers; 30G boot disks fill up.
-free_disk_for_pull() {
+disk_avail_kb() {
+  df -Pk / | awk 'NR==2 {print $4}'
+}
+
+disk_is_low() {
+  local avail_kb
+  avail_kb="$(disk_avail_kb)"
+  [[ -n "${avail_kb}" && "${avail_kb}" -lt "${DISK_GUARD_KB}" ]]
+}
+
+# Aggressive prune used only when free disk is under the guard threshold.
+aggressive_disk_prune() {
   local prune_start
-  echo "=== disk before prune ==="
+  echo "=== disk before aggressive prune ==="
   df -h / /var/lib/docker 2>/dev/null || df -h /
   docker system df 2>/dev/null || true
-  # Stopped leftovers from failed scale=2 rolls / one-shots.
   prune_start=$SECONDS
   span_begin "prune-containers"
   docker container prune -f >/dev/null 2>&1 || true
@@ -1068,7 +1091,6 @@ free_disk_for_pull() {
   span_begin "prune-networks"
   docker network prune -f >/dev/null 2>&1 || true
   span_end "prune-networks" "${prune_start}" 0
-  # Unused images (running containers' images are kept).
   prune_start=$SECONDS
   span_begin "prune-images"
   docker image prune -af >/dev/null 2>&1 || true
@@ -1077,19 +1099,74 @@ free_disk_for_pull() {
   span_begin "prune-builder"
   docker builder prune -af >/dev/null 2>&1 || true
   span_end "prune-builder" "${prune_start}" 0
-  # Build cache / unused build layers (BuildKit).
   prune_start=$SECONDS
   span_begin "prune-buildx"
   docker buildx prune -af >/dev/null 2>&1 || true
   span_end "prune-buildx" "${prune_start}" 0
-  echo "=== disk after prune ==="
+  echo "=== disk after aggressive prune ==="
   df -h / /var/lib/docker 2>/dev/null || df -h /
   docker system df 2>/dev/null || true
-  local avail_kb
-  avail_kb="$(df -Pk / | awk 'NR==2 {print $4}')"
-  if [[ -n "${avail_kb}" && "${avail_kb}" -lt 2097152 ]]; then
-    echo "warning: <2GiB free on / after prune — pull may still fail" >&2
+}
+
+# Keep cached layers for the next pull. Only reclaim stopped leftovers, and
+# fall back to the old aggressive prune when free disk is under the guard.
+free_disk_for_pull() {
+  local prune_start
+  echo "=== disk before pull ==="
+  df -h / /var/lib/docker 2>/dev/null || df -h /
+  docker system df 2>/dev/null || true
+  prune_start=$SECONDS
+  span_begin "prune-containers"
+  docker container prune -f >/dev/null 2>&1 || true
+  span_end "prune-containers" "${prune_start}" 0
+  prune_start=$SECONDS
+  span_begin "prune-networks"
+  docker network prune -f >/dev/null 2>&1 || true
+  span_end "prune-networks" "${prune_start}" 0
+  if disk_is_low; then
+    echo "Free disk is under ${DISK_GUARD_KB}KiB — pruning unused images before pull"
+    aggressive_disk_prune
+  else
+    echo "Free disk is above the guard — keeping cached images for pull"
   fi
+  if disk_is_low; then
+    echo "warning: <${DISK_GUARD_KB}KiB free on / after prune — pull may still fail" >&2
+  fi
+}
+
+# After a successful roll: drop dangling layers and unused images older than
+# the keep window. Running containers keep their images; recent unused images
+# (including the previous deploy) stay for rollback.
+prune_after_successful_roll() {
+  local prune_start
+  echo "=== disk before post-roll prune ==="
+  df -h / /var/lib/docker 2>/dev/null || df -h /
+  prune_start=$SECONDS
+  span_begin "prune-dangling"
+  docker image prune -f >/dev/null 2>&1 || true
+  span_end "prune-dangling" "${prune_start}" 0
+  prune_start=$SECONDS
+  span_begin "prune-old-images"
+  docker image prune -af --filter "until=${IMAGE_KEEP_HOURS}h" >/dev/null 2>&1 || true
+  span_end "prune-old-images" "${prune_start}" 0
+  if disk_is_low; then
+    echo "Free disk is under ${DISK_GUARD_KB}KiB after roll — aggressive prune"
+    aggressive_disk_prune
+  fi
+  echo "=== disk after post-roll prune ==="
+  df -h / /var/lib/docker 2>/dev/null || df -h /
+}
+
+require_local_images() {
+  local json="$1"
+  local name image
+  while IFS=$'\t' read -r name image; do
+    [[ -z "${name}" ]] && continue
+    if [[ -z "${image}" ]] || ! docker image inspect "${image}" >/dev/null 2>&1; then
+      echo "error: image for ${name} is not available locally; run the pull stage first" >&2
+      return 1
+    fi
+  done < <(printf '%s' "${json}" | list_compose_images)
 }
 
 phase_begin compose-config
@@ -1103,21 +1180,34 @@ echo "Computing effective config hashes"
 export_effective_hashes "${COMPOSE_JSON}"
 phase_end
 
-if [[ "${JACKLINE_BUILD_ON_VM:-0}" == "1" ]]; then
-  export COMPOSE_PARALLEL_LIMIT=1
-  export BUILDKIT_MAX_PARALLELISM=1
-  phase_begin build
-  echo "Building images serially on VM (running containers stay up)…"
-  free_disk_for_pull
-  build_images
-  phase_end
-else
-  phase_begin pull
-  echo "Pulling prebuilt GHCR images in parallel (running containers stay up)…"
-  free_disk_for_pull
-  ghcr_login
-  pull_images_parallel "${COMPOSE_JSON}"
-  phase_end
+if [[ "${DEPLOY_STAGE}" != "roll" ]]; then
+  if [[ "${JACKLINE_BUILD_ON_VM:-0}" == "1" ]]; then
+    export COMPOSE_PARALLEL_LIMIT=1
+    export BUILDKIT_MAX_PARALLELISM=1
+    phase_begin build
+    echo "Building images serially on VM (running containers stay up)…"
+    free_disk_for_pull
+    build_images
+    phase_end
+  else
+    phase_begin pull
+    echo "Pulling prebuilt GHCR images in parallel (running containers stay up)…"
+    free_disk_for_pull
+    ghcr_login
+    pull_images_parallel "${COMPOSE_JSON}"
+    phase_end
+  fi
+fi
+
+if [[ "${DEPLOY_STAGE}" == "pull" ]]; then
+  print_phase_summary
+  SUMMARY_PRINTED=1
+  echo "=== remote-deploy pull stage complete $(date -u +%Y-%m-%dT%H:%M:%SZ) elapsed=$((SECONDS - DEPLOY_START))s ==="
+  exit 0
+fi
+
+if [[ "${DEPLOY_STAGE}" == "roll" ]]; then
+  require_local_images "${COMPOSE_JSON}"
 fi
 
 phase_begin migrate
@@ -1184,6 +1274,10 @@ if [[ -n "${SITE_HOST}" && "${SITE_HOST}" != http* ]]; then
   fi
   phase_end
 fi
+
+phase_begin prune-after-roll
+prune_after_successful_roll
+phase_end
 
 print_phase_summary
 SUMMARY_PRINTED=1

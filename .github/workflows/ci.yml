@@ -166,7 +166,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
       - name: shellcheck
-        run: shellcheck deploy/scripts/remote-deploy.sh deploy/scripts/deploy-skip.test.sh deploy/scripts/ci-phase-timer.sh deploy/scripts/ci-phase-timer.test.sh deploy/scripts/deploy-timing.test.sh
+        run: shellcheck deploy/scripts/remote-deploy.sh deploy/scripts/deploy-skip.test.sh deploy/scripts/ci-phase-timer.sh deploy/scripts/ci-phase-timer.test.sh deploy/scripts/deploy-timing.test.sh deploy/scripts/ci-cloudsql-backup.sh deploy/scripts/deploy-stage.test.sh
 
       - name: Deploy skip-logic tests
         run: bash deploy/scripts/deploy-skip.test.sh
@@ -175,6 +175,7 @@ jobs:
         run: |
           bash deploy/scripts/ci-phase-timer.test.sh
           bash deploy/scripts/deploy-timing.test.sh
+          bash deploy/scripts/deploy-stage.test.sh
 
   betterleaks:
     name: betterleaks
