@@ -2,10 +2,10 @@
   "name": "jackline-gke",
   "main": "index.ts",
   "dependencies": {
-    "@pulumi/docker": "^5.3.0",
+    "@pulumi/docker": "^5.3.1",
     "@pulumi/gcp": "^10.6.0",
     "@pulumi/kubernetes": "^4.35.2",
-    "@pulumi/pulumi": "^3.281.0"
+    "@pulumi/pulumi": "^3.283.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
