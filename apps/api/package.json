@@ -20,8 +20,8 @@
     "tsx": "^4.23.16"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.13",
-    "@hono/zod-openapi": "^1.6.4",
+    "@hono/node-server": "^2.2.0",
+    "@hono/zod-openapi": "^1.7.0",
     "@jackline/auth": "workspace:*",
     "@jackline/authz": "workspace:*",
     "@jackline/crypto": "workspace:*",
@@ -32,12 +32,12 @@
     "@jackline/quotas": "workspace:*",
     "@jackline/shared": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "@tanstack/ai": "^1.15.0",
-    "@tanstack/ai-anthropic": "^1.4.1",
+    "@tanstack/ai": "^1.16.0",
+    "@tanstack/ai-anthropic": "^1.4.2",
     "@tanstack/ai-openai": "^1.5.0",
-    "@tanstack/ai-openrouter": "^1.4.0",
+    "@tanstack/ai-openrouter": "^1.4.1",
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.3",
+    "hono": "^5.0.5",
     "neverthrow": "^8.2.0",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
