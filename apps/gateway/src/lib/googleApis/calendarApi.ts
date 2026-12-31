@@ -59,6 +59,63 @@ async function calendarRequest(
   return ok({ status: result.value.status, json: result.value.json });
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validateEventDateTime(
+  value: unknown,
+  field: "start" | "end",
+): Result<void, JacklineError> {
+  if (!isRecord(value)) {
+    return err(new BadRequestError(`${field} must be an object`));
+  }
+  const date = value["date"];
+  const dateTime = value["dateTime"];
+  const hasDate = typeof date === "string" && date.trim() !== "";
+  const hasDateTime = typeof dateTime === "string" && dateTime.trim() !== "";
+  if (hasDate === hasDateTime) {
+    return err(
+      new BadRequestError(`${field} must include exactly one of date or dateTime`),
+    );
+  }
+  if (value["timeZone"] !== undefined && typeof value["timeZone"] !== "string") {
+    return err(new BadRequestError(`${field}.timeZone must be a string`));
+  }
+  return ok(undefined);
+}
+
+function validateAttendees(value: unknown): Result<void, JacklineError> {
+  if (!Array.isArray(value)) {
+    return err(new BadRequestError("attendees must be an array"));
+  }
+  for (const item of value) {
+    if (!isRecord(item) || typeof item["email"] !== "string" || item["email"].trim() === "") {
+      return err(new BadRequestError("each attendee must include an email"));
+    }
+  }
+  return ok(undefined);
+}
+
+function validateEventWrite(
+  args: Record<string, unknown>,
+  requireTimes: boolean,
+): Result<void, JacklineError> {
+  if (requireTimes || args["start"] !== undefined) {
+    const start = validateEventDateTime(args["start"], "start");
+    if (start.isErr()) return start;
+  }
+  if (requireTimes || args["end"] !== undefined) {
+    const end = validateEventDateTime(args["end"], "end");
+    if (end.isErr()) return end;
+  }
+  if (args["attendees"] !== undefined) {
+    const attendees = validateAttendees(args["attendees"]);
+    if (attendees.isErr()) return attendees;
+  }
+  return ok(undefined);
+}
+
 function eventWriteBody(args: Record<string, unknown>): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   for (const key of [
@@ -130,6 +187,8 @@ export async function executeCalendarApiTool(
       if (args["start"] == null || args["end"] == null) {
         return err(new BadRequestError("start and end are required"));
       }
+      const shape = validateEventWrite(args, true);
+      if (shape.isErr()) return err(shape.error);
       const cal = encodeSegment(calendarIdOf(args));
       if (cal.isErr()) return err(cal.error);
       const created = await calendarRequest(
@@ -153,6 +212,8 @@ export async function executeCalendarApiTool(
       if (Object.keys(body).length === 0) {
         return err(new BadRequestError("Provide at least one field to update"));
       }
+      const shape = validateEventWrite(args, false);
+      if (shape.isErr()) return err(shape.error);
       const updated = await calendarRequest(
         ctx,
         "PATCH",

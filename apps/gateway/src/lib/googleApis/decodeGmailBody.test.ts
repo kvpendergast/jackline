@@ -54,6 +54,20 @@ describe("decodeGmailBody", () => {
     assert.equal(headers["x-secret"], undefined);
   });
 
+  it("strips script tags with trailing space and decodes entities once", () => {
+    const html =
+      "<p>Hello&nbsp;&amp;lt;team&amp;gt;</p><script>alert(1)</script ><style>p{}</style>";
+    const decoded = decodeGmailTextBody(
+      {
+        mimeType: "text/html",
+        body: { data: Buffer.from(html, "utf8").toString("base64url") },
+      },
+      200,
+    );
+    assert.equal(decoded.bodyText, "Hello &lt;team&gt;");
+    assert.equal(decoded.bodyText.includes("alert"), false);
+  });
+
   it("round-trips base64url and clamps max chars", () => {
     assert.equal(decodeGmailBase64Url(Buffer.from("ok").toString("base64url")), "ok");
     assert.equal(clampMaxBodyChars(undefined), 32_768);

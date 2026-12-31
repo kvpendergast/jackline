@@ -1,5 +1,9 @@
 import { err, ok, type Result } from "neverthrow";
-import { BadRequestError, type JacklineError } from "@jackline/shared";
+import {
+  BadRequestError,
+  isInvalidUpstreamTokenError,
+  type JacklineError,
+} from "@jackline/shared";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Logger } from "pino";
 import {
@@ -131,11 +135,18 @@ function forbiddenLabel(ids: string[]): string | null {
   return null;
 }
 
+function isGmailAuthFailure(error: JacklineError): boolean {
+  return (
+    isInvalidUpstreamTokenError(error.message) ||
+    /invalid_grant/i.test(error.message)
+  );
+}
+
 async function modifyThreads(
   ctx: GmailApiCallContext,
   threadIds: string[],
   body: { addLabelIds?: string[]; removeLabelIds: string[] },
-): Promise<CallToolResult> {
+): Promise<Result<CallToolResult, JacklineError>> {
   const results: Array<{
     threadId: string;
     ok: boolean;
@@ -153,6 +164,11 @@ async function modifyThreads(
       body,
     );
     if (modified.isErr()) {
+      // Auth failures must reach proxyGoogleApiToolCall so it can refresh once
+      // and retry the whole batch. Archive is idempotent.
+      if (isGmailAuthFailure(modified.error)) {
+        return err(modified.error);
+      }
       results.push({
         threadId,
         ok: false,
@@ -162,7 +178,7 @@ async function modifyThreads(
     }
     results.push({ threadId, ok: true });
   }
-  return jsonToolResult({ results });
+  return ok(jsonToolResult({ results }));
 }
 
 export async function executeGmailApiTool(
@@ -264,11 +280,9 @@ export async function executeGmailApiTool(
         );
       }
       // Ignore any caller-supplied labels: archive only ever removes INBOX.
-      return ok(
-        await modifyThreads(ctx, ids.value, {
-          removeLabelIds: [...GMAIL_ARCHIVE_REMOVE_LABEL_IDS],
-        }),
-      );
+      return modifyThreads(ctx, ids.value, {
+        removeLabelIds: [...GMAIL_ARCHIVE_REMOVE_LABEL_IDS],
+      });
     }
     case "gmail_api_modify_thread_labels": {
       const ids = stringArray(args, "threadIds");
@@ -298,7 +312,7 @@ export async function executeGmailApiTool(
         removeLabelIds,
       };
       if (addLabelIds.length > 0) body.addLabelIds = addLabelIds;
-      return ok(await modifyThreads(ctx, ids.value, body));
+      return modifyThreads(ctx, ids.value, body);
     }
     default:
       return err(new BadRequestError(`Unknown Gmail API tool "${toolName}"`));
