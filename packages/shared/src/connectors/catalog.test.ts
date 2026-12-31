@@ -6,6 +6,7 @@ const GOOGLE_KEYS = [
   "gmail",
   "gmail_api",
   "google_drive",
+  "google_drive_api",
   "google_calendar",
   "google_calendar_api",
   "gcp_compute_engine",
@@ -67,5 +68,24 @@ describe("Google connector presets", () => {
     );
     assert.notEqual(gmailApi?.key, gmailMcp?.key);
     assert.notEqual(calendarApi?.key, calendarMcp?.key);
+  });
+
+  it("catalogs Drive API as a separate REST server", () => {
+    const driveMcp = getConnectorPreset("google_drive");
+    const driveApi = getConnectorPreset("google_drive_api");
+    assert.equal(driveMcp?.kind, "mcp");
+    assert.equal(driveApi?.kind, "api");
+    assert.equal(driveApi?.baseUrl, "https://www.googleapis.com/drive/v3");
+    assert.equal(
+      driveApi?.oauthScopes,
+      "https://www.googleapis.com/auth/drive",
+    );
+    assert.equal(driveApi?.oauthAuthorizeUrl, driveMcp?.oauthAuthorizeUrl);
+    assert.equal(driveApi?.oauthTokenUrl, driveMcp?.oauthTokenUrl);
+    assert.notEqual(driveApi?.key, driveMcp?.key);
+    assert.equal(
+      driveMcp?.oauthScopes,
+      "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
+    );
   });
 });

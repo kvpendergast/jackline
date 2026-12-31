@@ -4,6 +4,7 @@ import {
   BadRequestError,
   GMAIL_API_CONNECTOR_KEY,
   GOOGLE_CALENDAR_API_CONNECTOR_KEY,
+  GOOGLE_DRIVE_API_CONNECTOR_KEY,
   isFirstPartyGoogleApiConnector,
   isInvalidUpstreamTokenError,
   JacklineError,
@@ -18,6 +19,7 @@ import type {
   UpstreamServerRow,
 } from "../mcp/upstreamClient.js";
 import { executeCalendarApiTool } from "./calendarApi.js";
+import { executeDriveApiTool } from "./driveApi.js";
 import { executeGmailApiTool } from "./gmailApi.js";
 import type { GoogleFetch } from "./googleHttp.js";
 
@@ -44,6 +46,9 @@ async function executeNamedTool(
   }
   if (connectorKey === GOOGLE_CALENDAR_API_CONNECTOR_KEY) {
     return executeCalendarApiTool(toolName, args, ctx);
+  }
+  if (connectorKey === GOOGLE_DRIVE_API_CONNECTOR_KEY) {
+    return executeDriveApiTool(toolName, args, ctx);
   }
   return err(new BadRequestError("Not a first-party Google API server"));
 }

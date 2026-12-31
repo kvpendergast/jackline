@@ -239,4 +239,112 @@ describe("proxyGoogleApiToolCall", () => {
       assert.match(result.error.message, /expired or was revoked/i);
     }
   });
+
+  it("force-refreshes a Drive API 401 and retries with the new token", async () => {
+    const tokens: string[] = [];
+    let refreshCalls = 0;
+    const fetchImpl: GoogleFetch = async (_url, init) => {
+      const auth = new Headers(init.headers).get("authorization") ?? "";
+      tokens.push(auth);
+      if (auth === "Bearer stale") {
+        return new Response(
+          JSON.stringify({
+            error: { code: 401, message: "Invalid Credentials", status: "UNAUTHENTICATED" },
+          }),
+          { status: 401, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ files: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const driveServer: UpstreamServerRow = {
+      ...server,
+      id: "server-drive",
+      name: "Google Drive API",
+      baseUrl: "https://www.googleapis.com/drive/v3",
+      connectorKey: "google_drive_api",
+    };
+
+    const result = await proxyGoogleApiToolCall(
+      gw,
+      driveServer,
+      {
+        toolId: "tool-drive",
+        toolName: "drive_api_search_files",
+        connectorKey: "google_drive_api",
+      },
+      { q: "trashed = false" },
+      { accountId: "acct-work" },
+      {
+        fetchImpl,
+        resolveAuthHeaders: async (_l, _t, _u, _s, options) => {
+          if (options?.forceRefresh) {
+            refreshCalls += 1;
+            return ok({ Authorization: "Bearer fresh" });
+          }
+          return ok({ Authorization: "Bearer stale" });
+        },
+      },
+    );
+    assert.equal(result.isOk(), true);
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(tokens, ["Bearer stale", "Bearer fresh"]);
+  });
+
+  it("force-refreshes a Calendar API 401 and retries with the new token", async () => {
+    const tokens: string[] = [];
+    let refreshCalls = 0;
+    const fetchImpl: GoogleFetch = async (_url, init) => {
+      const auth = new Headers(init.headers).get("authorization") ?? "";
+      tokens.push(auth);
+      if (auth === "Bearer stale") {
+        return new Response(
+          JSON.stringify({
+            error: { code: 401, message: "Invalid Credentials" },
+          }),
+          { status: 401, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const calendarServer: UpstreamServerRow = {
+      ...server,
+      id: "server-cal",
+      name: "Google Calendar API",
+      baseUrl: "https://www.googleapis.com/calendar/v3",
+      connectorKey: "google_calendar_api",
+    };
+
+    const result = await proxyGoogleApiToolCall(
+      gw,
+      calendarServer,
+      {
+        toolId: "tool-cal",
+        toolName: "calendar_api_list_calendars",
+        connectorKey: "google_calendar_api",
+      },
+      {},
+      undefined,
+      {
+        fetchImpl,
+        resolveAuthHeaders: async (_l, _t, _u, _s, options) => {
+          if (options?.forceRefresh) {
+            refreshCalls += 1;
+            return ok({ Authorization: "Bearer fresh" });
+          }
+          return ok({ Authorization: "Bearer stale" });
+        },
+      },
+    );
+    assert.equal(result.isOk(), true);
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(tokens, ["Bearer stale", "Bearer fresh"]);
+  });
 });

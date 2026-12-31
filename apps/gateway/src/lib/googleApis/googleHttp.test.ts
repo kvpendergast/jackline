@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { joinGoogleApiUrl } from "./googleHttp.js";
+import { joinGoogleApiUrl, joinGoogleDriveUploadUrl } from "./googleHttp.js";
 
 describe("joinGoogleApiUrl", () => {
   it("keeps Gmail paths on gmail.googleapis.com", () => {
@@ -43,5 +43,28 @@ describe("joinGoogleApiUrl", () => {
       ).isErr(),
       true,
     );
+  });
+
+  it("keeps Drive metadata paths under /drive/v3", () => {
+    const joined = joinGoogleApiUrl(
+      "https://www.googleapis.com/drive/v3",
+      "/files",
+    );
+    assert.equal(joined.isOk(), true);
+    if (joined.isOk()) {
+      assert.equal(joined.value.pathname, "/drive/v3/files");
+    }
+  });
+
+  it("sends Drive uploads to /upload/drive/v3 on the same origin", () => {
+    const joined = joinGoogleDriveUploadUrl(
+      "https://www.googleapis.com/drive/v3",
+      "/files",
+    );
+    assert.equal(joined.isOk(), true);
+    if (joined.isOk()) {
+      assert.equal(joined.value.origin, "https://www.googleapis.com");
+      assert.equal(joined.value.pathname, "/upload/drive/v3/files");
+    }
   });
 });

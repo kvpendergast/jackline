@@ -54,6 +54,38 @@ function googleErrorPreview(status: number, text: string): string {
   return sanitizeUpstreamErrorDetail(`Google API HTTP ${status}: ${message}`);
 }
 
+async function readCappedBytes(
+  res: Response,
+  maxBytes: number,
+): Promise<{ bytes: Buffer; truncated: boolean }> {
+  if (!res.body) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > maxBytes) {
+      return { bytes: buf.subarray(0, maxBytes), truncated: true };
+    }
+    return { bytes: buf, truncated: false };
+  }
+  const reader = res.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let truncated = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+    const chunk = Buffer.from(value);
+    if (total + chunk.length > maxBytes) {
+      chunks.push(chunk.subarray(0, maxBytes - total));
+      truncated = true;
+      await reader.cancel();
+      break;
+    }
+    chunks.push(chunk);
+    total += chunk.length;
+  }
+  return { bytes: Buffer.concat(chunks), truncated };
+}
+
 export async function googleApiRequest(input: {
   log: Logger;
   serverId: string;
@@ -62,17 +94,19 @@ export async function googleApiRequest(input: {
   url: URL;
   headers: Record<string, string>;
   body?: string;
+  contentType?: string;
+  accept?: string;
   fetchImpl?: GoogleFetch;
 }): Promise<Result<{ status: number; json: unknown; text: string }, JacklineError>> {
   const fetchImpl = input.fetchImpl ?? fetch;
   try {
     const headers: Record<string, string> = {
       ...input.headers,
-      Accept: "application/json",
+      Accept: input.accept ?? "application/json",
     };
     const init: RequestInit = { method: input.method, headers };
     if (input.body !== undefined) {
-      headers["Content-Type"] = "application/json";
+      headers["Content-Type"] = input.contentType ?? "application/json";
       init.body = input.body;
     }
     const res = await fetchImpl(input.url, init);
@@ -107,6 +141,84 @@ export async function googleApiRequest(input: {
         ? cause
         : new JacklineError("INTERNAL", "Google API request failed");
     return err(error);
+  }
+}
+
+/** Download response bytes with a hard cap. Never logs the body. */
+export async function googleApiDownload(input: {
+  log: Logger;
+  serverId: string;
+  toolId: string;
+  url: URL;
+  headers: Record<string, string>;
+  maxBytes: number;
+  accept?: string;
+  fetchImpl?: GoogleFetch;
+}): Promise<
+  Result<
+    { status: number; bytes: Buffer; truncated: boolean; contentType: string | null },
+    JacklineError
+  >
+> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  try {
+    const headers: Record<string, string> = {
+      ...input.headers,
+      Accept: input.accept ?? "*/*",
+    };
+    const res = await fetchImpl(input.url, { method: "GET", headers });
+    if (!res.ok) {
+      const preview = await readCappedBytes(res, 4_000);
+      const text = preview.bytes.toString("utf8");
+      input.log.warn(
+        {
+          toolId: input.toolId,
+          serverId: input.serverId,
+          status: res.status,
+          method: "GET",
+        },
+        "googleApiDownload upstream error status",
+      );
+      return err(
+        new JacklineError("INTERNAL", googleErrorPreview(res.status, text)),
+      );
+    }
+    const capped = await readCappedBytes(res, input.maxBytes);
+    return ok({
+      status: res.status,
+      bytes: capped.bytes,
+      truncated: capped.truncated,
+      contentType: res.headers.get("content-type"),
+    });
+  } catch (cause) {
+    const error =
+      cause instanceof JacklineError
+        ? cause
+        : new JacklineError("INTERNAL", "Google API request failed");
+    return err(error);
+  }
+}
+
+/**
+ * Drive media writes use Google's upload URI on the same origin as the
+ * configured Drive base (`/drive/v3` → `/upload/drive/v3`). Test bases keep
+ * the same origin and prefix `/upload`.
+ */
+export function joinGoogleDriveUploadUrl(
+  baseUrl: string,
+  path: string,
+): Result<URL, JacklineError> {
+  try {
+    const base = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
+    const prefix = base.pathname.replace(/\/$/, "");
+    if (prefix === "/drive/v3" || prefix.endsWith("/drive/v3")) {
+      const uploadBase = `${base.origin}/upload/drive/v3`;
+      return joinGoogleApiUrl(uploadBase, path);
+    }
+    const relative = path.startsWith("/") ? path : `/${path}`;
+    return joinGoogleApiUrl(baseUrl, `/upload${relative}`);
+  } catch {
+    return err(new BadRequestError("Invalid Google API URL"));
   }
 }
 
