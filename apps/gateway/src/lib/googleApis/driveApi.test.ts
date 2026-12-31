@@ -237,6 +237,59 @@ describe("Google Drive API tools", () => {
     assert.match(calls[0]!.contentType ?? "", /multipart\/related/);
   });
 
+  it("rejects mimeType values that are not on the write allowlist", async () => {
+    const { fetchImpl, calls } = mockFetch(() => jsonOk({ id: "f1" }));
+    const injected = await executeDriveApiTool(
+      "drive_api_create_file",
+      {
+        name: "Notes",
+        content: "hello",
+        mimeType: "text/plain\r\nX-Injected: 1",
+      },
+      ctx(fetchImpl),
+    );
+    const param = await executeDriveApiTool(
+      "drive_api_update_file_content",
+      {
+        fileId: "f1",
+        content: "hello",
+        mimeType: "text/plain; charset=utf-8",
+      },
+      ctx(fetchImpl),
+    );
+    const unknownText = await executeDriveApiTool(
+      "drive_api_create_file",
+      { name: "Notes", content: "hello", mimeType: "text/css" },
+      ctx(fetchImpl),
+    );
+    assert.equal(injected.isErr(), true);
+    assert.equal(param.isErr(), true);
+    assert.equal(unknownText.isErr(), true);
+    assert.equal(calls.length, 0);
+  });
+
+  it("refuses to move a file that has no parent folders", async () => {
+    const { fetchImpl, calls } = mockFetch(() =>
+      jsonOk({
+        id: "f1",
+        name: "Orphan",
+        mimeType: "text/plain",
+        parents: [],
+      }),
+    );
+    const result = await executeDriveApiTool(
+      "drive_api_move_file",
+      { fileId: "f1", parentId: "folder2" },
+      ctx(fetchImpl),
+    );
+    assert.equal(result.isErr(), true);
+    if (result.isErr()) {
+      assert.match(result.error.message, /no parent folders/i);
+    }
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.method, "GET");
+  });
+
   it("uses the Authorization header from the selected account", async () => {
     const { fetchImpl, calls } = mockFetch(() => jsonOk({ files: [] }));
     await executeDriveApiTool(
