@@ -26,6 +26,7 @@ const config: ZudokuConfig = {
         "/protocol-support",
         "/harness-reauth",
         "/mcp-approvals",
+        "/google-api-servers",
         "/authentication",
         "/mcp-oauth",
         "/shared-oauth-apps",

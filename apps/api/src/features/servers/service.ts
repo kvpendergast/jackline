@@ -15,6 +15,7 @@ import {
   type ServerKind,
   type ServerSource,
   type ServerStatus,
+  isFirstPartyGoogleApiConnector,
 } from "@jackline/shared";
 import { safeFetch } from "../../lib/http/safeFetch.js";
 import { fromDbWriteError } from "../../lib/db/fromDbWriteError.js";
@@ -26,7 +27,10 @@ import {
 } from "../../lib/http/pagination.js";
 
 import { assertOAuthAppInTenant } from "../oauthApps/credentials.js";
-import { syncToolsFromUpstream } from "./syncTools.js";
+import {
+  seedFirstPartyGoogleApiTools,
+  syncToolsFromUpstream,
+} from "./syncTools.js";
 
 export type CreateServerInput = {
   name: string;
@@ -217,6 +221,15 @@ async function create(
     }
 
     log.info({ serverId: row.id, tenantId }, "server created");
+    if (isFirstPartyGoogleApiConnector(row.connectorKey)) {
+      const seeded = await seedFirstPartyGoogleApiTools(log, tenantId, row);
+      if (seeded.isErr()) {
+        log.warn(
+          { err: seeded.error, serverId: row.id, tenantId },
+          "Server.services.create first-party Google API tool seed failed",
+        );
+      }
+    }
     return ok(toPublicServer(row, false));
   } catch (cause) {
     return err(

@@ -52,6 +52,7 @@ export type UpstreamServerRow = {
   credentialMode: "shared" | "subject_required" | "either";
   kind: "mcp" | "api";
   status: string;
+  connectorKey?: string | null;
 };
 
 function webOrigin(): string {
@@ -823,6 +824,7 @@ export async function loadUpstreamServer(
       credentialMode: servers.credentialMode,
       kind: servers.kind,
       status: servers.status,
+      connectorKey: servers.connectorKey,
     })
     .from(servers)
     .where(and(eq(servers.id, serverId), eq(servers.tenantId, tenantId)))
