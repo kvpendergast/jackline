@@ -347,4 +347,209 @@ describe("proxyGoogleApiToolCall", () => {
     assert.equal(refreshCalls, 1);
     assert.deepEqual(tokens, ["Bearer stale", "Bearer fresh"]);
   });
+
+  const driveServer: UpstreamServerRow = {
+    ...server,
+    id: "server-drive",
+    name: "Google Drive API",
+    baseUrl: "https://www.googleapis.com/drive/v3",
+    connectorKey: "google_drive_api",
+  };
+
+  function unauthorized(): Response {
+    return new Response(
+      JSON.stringify({
+        error: { code: 401, message: "Invalid Credentials", status: "UNAUTHENTICATED" },
+      }),
+      { status: 401, headers: { "content-type": "application/json" } },
+    );
+  }
+
+  it("force-refreshes after a 401 on the read_file download", async () => {
+    const tokens: string[] = [];
+    let refreshCalls = 0;
+    const fetchImpl: GoogleFetch = async (url, init) => {
+      const auth = new Headers(init.headers).get("authorization") ?? "";
+      tokens.push(auth);
+      const download = url.searchParams.get("alt") === "media";
+      if (auth === "Bearer stale" && download) return unauthorized();
+      if (download) {
+        return new Response("hello", {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          id: "f1",
+          name: "Notes",
+          mimeType: "text/plain",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const result = await proxyGoogleApiToolCall(
+      gw,
+      driveServer,
+      {
+        toolId: "tool-drive",
+        toolName: "drive_api_read_file",
+        connectorKey: "google_drive_api",
+      },
+      { fileId: "f1" },
+      undefined,
+      {
+        fetchImpl,
+        resolveAuthHeaders: async (_l, _t, _u, _s, options) => {
+          if (options?.forceRefresh) {
+            refreshCalls += 1;
+            return ok({ Authorization: "Bearer fresh" });
+          }
+          return ok({ Authorization: "Bearer stale" });
+        },
+      },
+    );
+    assert.equal(result.isOk(), true);
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(tokens, [
+      "Bearer stale",
+      "Bearer stale",
+      "Bearer fresh",
+      "Bearer fresh",
+    ]);
+  });
+
+  it("force-refreshes after a 401 on move_file metadata", async () => {
+    const tokens: string[] = [];
+    let refreshCalls = 0;
+    const fetchImpl: GoogleFetch = async (_url, init) => {
+      const auth = new Headers(init.headers).get("authorization") ?? "";
+      tokens.push(auth);
+      if (auth === "Bearer stale") return unauthorized();
+      return new Response(
+        JSON.stringify({
+          id: "f1",
+          name: "Notes",
+          mimeType: "text/plain",
+          parents: ["folder2"],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const result = await proxyGoogleApiToolCall(
+      gw,
+      driveServer,
+      {
+        toolId: "tool-drive",
+        toolName: "drive_api_move_file",
+        connectorKey: "google_drive_api",
+      },
+      { fileId: "f1", parentId: "folder2" },
+      undefined,
+      {
+        fetchImpl,
+        resolveAuthHeaders: async (_l, _t, _u, _s, options) => {
+          if (options?.forceRefresh) {
+            refreshCalls += 1;
+            return ok({ Authorization: "Bearer fresh" });
+          }
+          return ok({ Authorization: "Bearer stale" });
+        },
+      },
+    );
+    assert.equal(result.isOk(), true);
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(tokens, ["Bearer stale", "Bearer fresh"]);
+  });
+
+  it("force-refreshes after a 401 on the move_file parent update", async () => {
+    const tokens: string[] = [];
+    let refreshCalls = 0;
+    const fetchImpl: GoogleFetch = async (_url, init) => {
+      const auth = new Headers(init.headers).get("authorization") ?? "";
+      tokens.push(auth);
+      const method = String(init.method ?? "GET");
+      if (auth === "Bearer stale" && method === "PATCH") return unauthorized();
+      return new Response(
+        JSON.stringify({
+          id: "f1",
+          name: "Notes",
+          mimeType: "text/plain",
+          parents: method === "PATCH" ? ["folder2"] : ["folder1"],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const result = await proxyGoogleApiToolCall(
+      gw,
+      driveServer,
+      {
+        toolId: "tool-drive",
+        toolName: "drive_api_move_file",
+        connectorKey: "google_drive_api",
+      },
+      { fileId: "f1", parentId: "folder2" },
+      undefined,
+      {
+        fetchImpl,
+        resolveAuthHeaders: async (_l, _t, _u, _s, options) => {
+          if (options?.forceRefresh) {
+            refreshCalls += 1;
+            return ok({ Authorization: "Bearer fresh" });
+          }
+          return ok({ Authorization: "Bearer stale" });
+        },
+      },
+    );
+    assert.equal(result.isOk(), true);
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(tokens, [
+      "Bearer stale",
+      "Bearer stale",
+      "Bearer fresh",
+      "Bearer fresh",
+    ]);
+  });
+
+  it("force-refreshes after a 401 on update_file_content", async () => {
+    const tokens: string[] = [];
+    let refreshCalls = 0;
+    const fetchImpl: GoogleFetch = async (_url, init) => {
+      const auth = new Headers(init.headers).get("authorization") ?? "";
+      tokens.push(auth);
+      if (auth === "Bearer stale") return unauthorized();
+      return new Response(
+        JSON.stringify({ id: "f1", name: "Notes", mimeType: "text/plain" }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const result = await proxyGoogleApiToolCall(
+      gw,
+      driveServer,
+      {
+        toolId: "tool-drive",
+        toolName: "drive_api_update_file_content",
+        connectorKey: "google_drive_api",
+      },
+      { fileId: "f1", content: "updated" },
+      undefined,
+      {
+        fetchImpl,
+        resolveAuthHeaders: async (_l, _t, _u, _s, options) => {
+          if (options?.forceRefresh) {
+            refreshCalls += 1;
+            return ok({ Authorization: "Bearer fresh" });
+          }
+          return ok({ Authorization: "Bearer stale" });
+        },
+      },
+    );
+    assert.equal(result.isOk(), true);
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(tokens, ["Bearer stale", "Bearer fresh"]);
+  });
 });

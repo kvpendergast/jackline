@@ -168,11 +168,12 @@ function optionalPageToken(
 
 function writeMimeType(args: Record<string, unknown>): Result<string, JacklineError> {
   const raw = optionalString(args, "mimeType") ?? "text/plain";
-  const mime = raw.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (!WRITE_TEXT_MIME.has(mime) && !mime.startsWith("text/")) {
+  const mime = raw.toLowerCase();
+  // Allowlist only: a free-form text/* value can carry CR/LF into multipart headers.
+  if (!WRITE_TEXT_MIME.has(mime)) {
     return err(
       new BadRequestError(
-        "mimeType must be a text type (text/plain, text/csv, text/markdown, application/json)",
+        "mimeType must be one of text/plain, text/markdown, text/csv, text/html, text/xml, application/json, application/xml",
       ),
     );
   }
@@ -540,6 +541,13 @@ export async function executeDriveApiTool(
             (item): item is string => typeof item === "string" && FILE_ID.test(item),
           )
         : [];
+      if (current.length === 0) {
+        return err(
+          new BadRequestError(
+            "Drive file has no parent folders to move from",
+          ),
+        );
+      }
       if (current.length === 1 && current[0] === parent.value) {
         return ok(jsonToolResult(meta.value));
       }
