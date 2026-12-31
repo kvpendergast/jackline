@@ -95,4 +95,24 @@ describe("Google Calendar API tools", () => {
     assert.equal(deleted.isOk(), true);
     assert.deepEqual(methods, ["POST", "PATCH", "DELETE"]);
   });
+
+  it("rejects malformed start, end, and attendees", async () => {
+    const fetchImpl = mockFetch(() => ({ id: "evt1" }));
+    const badStart = await executeCalendarApiTool(
+      "calendar_api_create_event",
+      {
+        summary: "Standup",
+        start: { date: "2026-01-01", dateTime: "2026-01-01T10:00:00Z" },
+        end: { dateTime: "2026-01-01T10:15:00Z" },
+      },
+      { ...ctxBase, fetchImpl },
+    );
+    const badAttendees = await executeCalendarApiTool(
+      "calendar_api_update_event",
+      { eventId: "evt1", attendees: [{ name: "Ada" }] },
+      { ...ctxBase, fetchImpl },
+    );
+    assert.equal(badStart.isErr(), true);
+    assert.equal(badAttendees.isErr(), true);
+  });
 });

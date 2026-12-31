@@ -425,7 +425,9 @@ export async function proxyToolCall(
       );
 
       if (result.isErr()) {
-        await touchServerHealth(row.serverId, "unhealthy");
+        if (!(result.error instanceof BadRequestError)) {
+          await touchServerHealth(row.serverId, "unhealthy");
+        }
         return err(result.error);
       }
 

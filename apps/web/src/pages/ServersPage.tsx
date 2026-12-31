@@ -13,6 +13,7 @@ import {
   type ServerCredentialMode,
   type ServerKind,
 } from "@jackline/shared";
+import { pickSavedGoogleOauthAppId } from "@/lib/googleOauthApp";
 import { useAuth } from "@/components/auth-provider";
 import { ConnectorCatalog } from "@/components/jackline/ConnectorCatalog";
 import { ConnectorLogo } from "@/components/jackline/ConnectorLogo";
@@ -493,9 +494,16 @@ function ServerForm({
   const [busy, setBusy] = useState(false);
   // Shared OAuth app selection: "" = this server's own client fields,
   // NEW_OAUTH_APP = create a shared app from the fields below, else an app id.
-  const [oauthAppChoice, setOauthAppChoice] = useState<string>(
-    server?.oauthAppId ?? "",
-  );
+  const [oauthAppChoice, setOauthAppChoice] = useState<string>(() => {
+    if (server?.oauthAppId) return server.oauthAppId;
+    if (
+      mode === "create" &&
+      isFirstPartyGoogleApiConnector(catalogPreset?.key)
+    ) {
+      return pickSavedGoogleOauthAppId(oauthApps);
+    }
+    return "";
+  });
   const [newOauthAppName, setNewOauthAppName] = useState("");
   const [saveAsAppName, setSaveAsAppName] = useState("");
   const [savingAsApp, setSavingAsApp] = useState(false);
@@ -504,6 +512,14 @@ function ServerForm({
       ? (oauthApps.find((a) => a.id === oauthAppChoice) ?? null)
       : null;
   const usesSharedApp = oauthAppChoice !== "";
+
+  useEffect(() => {
+    if (mode !== "create") return;
+    if (!isFirstPartyGoogleApiConnector(catalogPreset?.key)) return;
+    if (oauthAppChoice !== "") return;
+    const picked = pickSavedGoogleOauthAppId(oauthApps);
+    if (picked) setOauthAppChoice(picked);
+  }, [catalogPreset?.key, mode, oauthAppChoice, oauthApps]);
 
   async function saveCredentialsAsSharedApp() {
     if (!tenantId || !server || !saveAsAppName.trim()) return;
