@@ -1,0 +1,64 @@
+---
+title: Google API servers
+---
+
+Jackline can talk to Google in two independent ways:
+
+1. **Google Workspace MCP servers** — catalog keys `gmail`, `google_calendar`, and the other Workspace MCP presets. These call Google's hosted MCP endpoints (`gmailmcp.googleapis.com`, `calendarmcp.googleapis.com`, …).
+2. **Google REST API servers** — catalog keys `gmail_api` and `google_calendar_api`. These call `gmail.googleapis.com` and `www.googleapis.com/calendar/v3` directly.
+
+They are separate servers. Each has its own connection records and tokens. Connecting, reconnecting, or disconnecting the API server never changes the MCP server, and the reverse is also true. The same Google account can be connected to the MCP server only, the API server only, or both.
+
+## Why the API servers exist
+
+Google's Gmail MCP server asks for a per-call elicitation approval (`ALLOW_ONCE` / `DENY_ONCE`) on writes such as `unlabel_thread`. A digest that archives many threads then needs one approval per thread.
+
+The Gmail REST API with `gmail.modify` has no such prompt. Jackline's Gmail API **archive** tool removes only the `INBOX` label and accepts a list of thread ids, returning per-thread results.
+
+The trade-off: the API path skips Google's MCP per-call confirmation. Use role grants and tool approval settings in Jackline if you still want a human gate.
+
+## Add the servers
+
+On **Servers**, add **Gmail API** and/or **Google Calendar API** from the catalog. Reuse the same Google Cloud OAuth client (shared OAuth app) already used for the Workspace MCP servers. Scopes stay per server:
+
+| Server | Scopes |
+| --- | --- |
+| Gmail API | `https://www.googleapis.com/auth/gmail.modify` |
+| Google Calendar API | `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/calendar.events` |
+
+Jackline still adds `openid email` at Connect so it can store the account address.
+
+Enable these APIs on the Google Cloud project if they are not already on:
+
+- Gmail API (`gmail.googleapis.com`)
+- Google Calendar API (`calendar-json.googleapis.com`)
+
+Add the API scopes to the OAuth consent screen if they are missing. The existing Jackline redirect URI (`/api/v1/oauth/callback`) does not change.
+
+Then **Activate** the server, **Sync tools** if needed (catalog create seeds the curated tools), mark the tools active, and grant them on a role.
+
+## Connect accounts
+
+On **My Access**, Connect each Google account on **Gmail API** (and Calendar API if you added it). Use **Add another account** for a second mailbox. See [Multiple accounts](/multiple-accounts).
+
+Agents pass `account` as a label, email, or id when two or more accounts are connected on that server.
+
+## Tools
+
+Gmail API tool names are prefixed `gmail_api_` so they stay distinct from the Gmail MCP server:
+
+- `gmail_api_search_threads` / `gmail_api_search_messages` — Gmail `q` syntax and paging
+- `gmail_api_get_thread` / `gmail_api_get_message` — metadata plus a decoded, size-capped text body
+- `gmail_api_list_labels`
+- `gmail_api_archive_threads` — remove only `INBOX`
+- `gmail_api_modify_thread_labels` — add/remove labels; `TRASH` and `SPAM` are refused
+
+There is no send, trash, or delete tool on the Gmail API server.
+
+Calendar API tools are prefixed `calendar_api_`: list calendars, list/search events, get/create/update/delete event.
+
+## Related
+
+- [Upstream tool approvals](/mcp-approvals)
+- [Shared OAuth apps](/shared-oauth-apps)
+- [Multiple accounts](/multiple-accounts)

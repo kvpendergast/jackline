@@ -4,6 +4,7 @@ import {
   CONNECTOR_PRESETS,
   encodeOAuthSecretValue,
   getConnectorPreset,
+  isFirstPartyGoogleApiConnector,
   upstreamSecretKind,
   type ConnectorPreset,
   type PublicOAuthApp,
@@ -281,12 +282,16 @@ export function ServersPage() {
                       size="sm"
                       disabled={
                         row.kind !== "mcp" &&
-                        !(row.kind === "api" && !!row.docsUrl)
+                        !(row.kind === "api" && !!row.docsUrl) &&
+                        !isFirstPartyGoogleApiConnector(row.connectorKey)
                       }
                       onClick={() => void onSync(row.id)}
                     >
                       <RefreshCw className="size-3.5" />
-                      {row.kind === "api" ? "Import OpenAPI" : "Sync tools"}
+                      {row.kind === "api" &&
+                      !isFirstPartyGoogleApiConnector(row.connectorKey)
+                        ? "Import OpenAPI"
+                        : "Sync tools"}
                     </Button>
                     <Button
                       variant="outline"

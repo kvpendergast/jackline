@@ -716,6 +716,24 @@ export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [
       "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify",
   },
   {
+    key: "gmail_api",
+    name: "Gmail API",
+    description:
+      "Gmail REST API (search, read, labels, archive). Separate from the Gmail MCP server.",
+    category: "google",
+    kind: "api",
+    authMethod: "oauth",
+    credentialMode: "subject_required",
+    baseUrl: "https://gmail.googleapis.com",
+    docsUrl: null,
+    authHint:
+      "Same Google Cloud OAuth client as Gmail MCP. Enable gmail.googleapis.com. Request only gmail.modify. Each user Connects independently of the Gmail MCP server. REST calls skip Google MCP per-call confirmation.",
+    learnMoreUrl: "https://developers.google.com/gmail/api/guides",
+    logoKey: "gmail",
+    ...GOOGLE_OAUTH,
+    oauthScopes: "https://www.googleapis.com/auth/gmail.modify",
+  },
+  {
     key: "google_drive",
     name: "Google Drive",
     description: "Official Google Workspace Drive MCP (Developer Preview).",
@@ -750,6 +768,25 @@ export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [
     ...GOOGLE_OAUTH,
     oauthScopes:
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events",
+  },
+  {
+    key: "google_calendar_api",
+    name: "Google Calendar API",
+    description:
+      "Google Calendar REST API (list calendars, list/search events, create/update/delete). Separate from the Calendar MCP server.",
+    category: "google",
+    kind: "api",
+    authMethod: "oauth",
+    credentialMode: "subject_required",
+    baseUrl: "https://www.googleapis.com/calendar/v3",
+    docsUrl: null,
+    authHint:
+      "Same Google Cloud OAuth client as Calendar MCP. Enable calendar-json.googleapis.com. Each user Connects independently of the Calendar MCP server. REST calls skip Google MCP per-call confirmation.",
+    learnMoreUrl: "https://developers.google.com/calendar/api/guides/overview",
+    logoKey: "google_calendar",
+    ...GOOGLE_OAUTH,
+    oauthScopes:
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events",
   },
   {
     key: "google_docs",

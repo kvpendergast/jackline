@@ -1,6 +1,7 @@
 import type { Logger } from "pino";
 import {
   asJsonSchemaObject,
+  firstPartyGoogleApiTools,
   pickToolAnnotations,
   pickToolIcons,
   pickToolTitle,
@@ -82,6 +83,26 @@ export async function fetchUpstreamToolMeta(
       "fetchUpstreamToolMeta: server lookup failed",
     );
     return new Map();
+  }
+
+  if (server.value.kind === "api") {
+    const curated = firstPartyGoogleApiTools(server.value.connectorKey);
+    const byName = new Map<string, UpstreamToolMeta>();
+    if (curated) {
+      for (const tool of curated) {
+        byName.set(tool.name, {
+          title: tool.annotations.title,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          annotations: tool.annotations,
+        });
+      }
+    }
+    schemaCache.set(key, {
+      expiresAt: Date.now() + CACHE_TTL_MS,
+      byName,
+    });
+    return byName;
   }
 
   const connected = await connectUpstream(log, tenantId, userId, server.value, {

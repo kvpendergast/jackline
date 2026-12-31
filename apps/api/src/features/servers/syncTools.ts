@@ -18,6 +18,8 @@ import {
   type SyncToolsResult,
   type McpListedTool,
   type ToolHttpMethod,
+  firstPartyGoogleApiTools,
+  isFirstPartyGoogleApiConnector,
 } from "@jackline/shared";
 import { getSecretBox, secretAad } from "../../lib/secrets/secretBox.js";
 import { importToolsFromOpenApi } from "./importOpenApi.js";
@@ -457,6 +459,38 @@ async function syncMcpTools(
   );
 }
 
+async function syncFirstPartyGoogleApiTools(
+  log: Logger,
+  tenantId: string,
+  server: typeof servers.$inferSelect,
+): Promise<Result<SyncToolsResult, JacklineError>> {
+  const curated = firstPartyGoogleApiTools(server.connectorKey);
+  if (!curated) {
+    return err(new BadRequestError("Unknown first-party Google API connector"));
+  }
+  return upsertImportedTools(
+    log,
+    tenantId,
+    server.id,
+    curated.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      httpMethod: tool.httpMethod,
+      pathTemplate: tool.pathTemplate,
+    })),
+  );
+}
+
+/** Seed curated tools after a catalog create so Sync is optional. */
+export async function seedFirstPartyGoogleApiTools(
+  log: Logger,
+  tenantId: string,
+  server: typeof servers.$inferSelect,
+): Promise<Result<SyncToolsResult, JacklineError>> {
+  return syncFirstPartyGoogleApiTools(log, tenantId, server);
+}
+
 async function syncOpenApiTools(
   log: Logger,
   tenantId: string,
@@ -545,6 +579,9 @@ export async function syncToolsFromUpstream(
   }
 
   if (server.kind === "api") {
+    if (isFirstPartyGoogleApiConnector(server.connectorKey)) {
+      return syncFirstPartyGoogleApiTools(log, tenantId, server);
+    }
     return syncOpenApiTools(log, tenantId, server);
   }
 

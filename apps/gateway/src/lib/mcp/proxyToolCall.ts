@@ -11,6 +11,7 @@ import {
   resolveUpstreamAccount,
   stripAccountArg,
   UpstreamCredentialFailureError,
+  isFirstPartyGoogleApiConnector,
   isInvalidUpstreamTokenError,
   sanitizeUpstreamErrorDetail,
   upstreamHttpStatusFromError,
@@ -45,6 +46,7 @@ import {
   type UpstreamServerRow,
 } from "./upstreamClient.js";
 import { callUpstreamTool } from "./upstreamToolResult.js";
+import { proxyGoogleApiToolCall } from "../googleApis/proxyGoogleApiToolCall.js";
 import {
   listUpstreamAccountsByServer,
   touchUpstreamAccountUsed,
@@ -374,6 +376,7 @@ export async function proxyToolCall(
       kind: servers.kind,
       serverStatus: servers.status,
       serverName: servers.name,
+      connectorKey: servers.connectorKey,
     })
     .from(tools)
     .innerJoin(servers, eq(servers.id, tools.serverId))
@@ -396,6 +399,7 @@ export async function proxyToolCall(
     credentialMode: row.credentialMode,
     kind: row.kind,
     status: row.serverStatus,
+    connectorKey: row.connectorKey,
   };
 
   const prepared = await prepareAccountCall(
@@ -407,6 +411,28 @@ export async function proxyToolCall(
   if (prepared.isErr()) return err(prepared.error);
 
   if (row.kind === "api") {
+    if (isFirstPartyGoogleApiConnector(row.connectorKey)) {
+      const result = await proxyGoogleApiToolCall(
+        ctx,
+        upstreamServer,
+        {
+          toolId: row.toolId,
+          toolName: row.toolName,
+          connectorKey: row.connectorKey,
+        },
+        prepared.value.args,
+        prepared.value.auth,
+      );
+
+      if (result.isErr()) {
+        await touchServerHealth(row.serverId, "unhealthy");
+        return err(result.error);
+      }
+
+      await touchServerHealth(row.serverId, "healthy");
+      return ok(await finishAccountCall(result.value, prepared.value.account));
+    }
+
     const binding = assertHttpBinding(ctx.log, row);
     if (binding.isErr()) return err(binding.error);
 

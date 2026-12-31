@@ -181,6 +181,18 @@ export {
   type ConnectorCategory,
 } from "./connectors/catalog.js";
 export {
+  GMAIL_API_CONNECTOR_KEY,
+  GOOGLE_CALENDAR_API_CONNECTOR_KEY,
+  FIRST_PARTY_GOOGLE_API_CONNECTOR_KEYS,
+  GMAIL_API_TOOLS,
+  GOOGLE_CALENDAR_API_TOOLS,
+  isFirstPartyGoogleApiConnector,
+  firstPartyGoogleApiTools,
+  firstPartyGoogleApiTool,
+  type FirstPartyGoogleApiConnectorKey,
+  type FirstPartyGoogleApiTool,
+} from "./googleApis/firstParty.js";
+export {
   safeLoginReturnTo,
   loginPathWithReturnTo,
 } from "./myAccess/safeReturnTo.js";
