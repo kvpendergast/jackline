@@ -4,10 +4,12 @@ import type { ToolHttpMethod } from "../types/tool.js";
 /** Catalog keys for Google REST API servers (distinct from Workspace MCP). */
 export const GMAIL_API_CONNECTOR_KEY = "gmail_api" as const;
 export const GOOGLE_CALENDAR_API_CONNECTOR_KEY = "google_calendar_api" as const;
+export const GOOGLE_DRIVE_API_CONNECTOR_KEY = "google_drive_api" as const;
 
 export const FIRST_PARTY_GOOGLE_API_CONNECTOR_KEYS = [
   GMAIL_API_CONNECTOR_KEY,
   GOOGLE_CALENDAR_API_CONNECTOR_KEY,
+  GOOGLE_DRIVE_API_CONNECTOR_KEY,
 ] as const;
 
 export type FirstPartyGoogleApiConnectorKey =
@@ -378,12 +380,222 @@ export const GOOGLE_CALENDAR_API_TOOLS: readonly FirstPartyGoogleApiTool[] = [
   },
 ];
 
+const DRIVE_FILE_ID = {
+  type: "string",
+  description: "Drive file or folder id.",
+} as const;
+
+const DRIVE_PAGE = {
+  pageSize: {
+    type: "integer",
+    minimum: 1,
+    maximum: 100,
+    description: "Page size (default 20, max 100).",
+  },
+  pageToken: {
+    type: "string",
+    description: "Page token from a previous list or search response.",
+  },
+} as const;
+
+/**
+ * Curated Drive REST tools. Names are prefixed `drive_api_` so they never
+ * collide with the official Drive MCP server's tool names.
+ * No delete, trash, sharing, or ownership tools.
+ */
+export const GOOGLE_DRIVE_API_TOOLS: readonly FirstPartyGoogleApiTool[] = [
+  {
+    name: "drive_api_search_files",
+    description:
+      "Search Drive files with Drive q syntax. Pages results, returns a limited field set, and includes shared-drive items. Does not use the Drive MCP server.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        q: {
+          type: "string",
+          description:
+            "Drive search query (name contains, mimeType, fullText contains, modifiedTime, etc.).",
+        },
+        ...DRIVE_PAGE,
+      },
+    },
+    httpMethod: "GET",
+    pathTemplate: "/files",
+    annotations: { title: "Search Drive files", ...READ_ONLY },
+  },
+  {
+    name: "drive_api_get_file",
+    description:
+      "Get metadata for one Drive file or folder. Does not return file content.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["fileId"],
+      properties: {
+        fileId: DRIVE_FILE_ID,
+      },
+    },
+    httpMethod: "GET",
+    pathTemplate: "/files/{fileId}",
+    annotations: { title: "Get Drive file metadata", ...READ_ONLY },
+  },
+  {
+    name: "drive_api_read_file",
+    description:
+      "Read file content as text. Google Docs export as text/plain, Sheets as text/csv (first sheet), and Slides as text/plain. Other text-like files are downloaded. Output is size-capped. Binary files are refused.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["fileId"],
+      properties: {
+        fileId: DRIVE_FILE_ID,
+        maxChars: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100_000,
+          description: "Cap on returned characters (default 32768).",
+        },
+      },
+    },
+    httpMethod: "GET",
+    pathTemplate: "/files/{fileId}",
+    annotations: { title: "Read Drive file content", ...READ_ONLY },
+  },
+  {
+    name: "drive_api_list_folder",
+    description:
+      "List children of a Drive folder. Defaults to My Drive root. Pages results and includes shared-drive items.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        folderId: {
+          type: "string",
+          description: "Folder id (default root).",
+        },
+        ...DRIVE_PAGE,
+      },
+    },
+    httpMethod: "GET",
+    pathTemplate: "/files",
+    annotations: { title: "List Drive folder children", ...READ_ONLY },
+  },
+  {
+    name: "drive_api_create_folder",
+    description: "Create a folder, optionally inside a parent folder.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["name"],
+      properties: {
+        name: { type: "string", description: "Folder name." },
+        parentId: {
+          type: "string",
+          description: "Parent folder id. Omit to create in My Drive root.",
+        },
+      },
+    },
+    httpMethod: "POST",
+    pathTemplate: "/files",
+    annotations: { title: "Create Drive folder", ...CREATE },
+  },
+  {
+    name: "drive_api_create_file",
+    description:
+      "Create a file with text content, optionally converting it to a Google Doc, in a given parent folder.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["name", "content"],
+      properties: {
+        name: { type: "string", description: "File name." },
+        content: { type: "string", description: "UTF-8 text content." },
+        parentId: {
+          type: "string",
+          description: "Parent folder id. Omit to create in My Drive root.",
+        },
+        mimeType: {
+          type: "string",
+          description:
+            "Media type of the uploaded text (default text/plain). Ignored when convertToGoogleDoc is true.",
+        },
+        convertToGoogleDoc: {
+          type: "boolean",
+          description:
+            "When true, upload as text/plain and convert to a Google Doc.",
+        },
+      },
+    },
+    httpMethod: "POST",
+    pathTemplate: "/files",
+    annotations: { title: "Create Drive file", ...CREATE },
+  },
+  {
+    name: "drive_api_update_file_content",
+    description: "Replace a file's text content. Does not change sharing or parents.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["fileId", "content"],
+      properties: {
+        fileId: DRIVE_FILE_ID,
+        content: { type: "string", description: "UTF-8 text content." },
+        mimeType: {
+          type: "string",
+          description: "Media type of the uploaded text (default text/plain).",
+        },
+      },
+    },
+    httpMethod: "PATCH",
+    pathTemplate: "/files/{fileId}",
+    annotations: { title: "Update Drive file content", ...MUTATING },
+  },
+  {
+    name: "drive_api_rename_file",
+    description: "Rename a Drive file or folder.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["fileId", "name"],
+      properties: {
+        fileId: DRIVE_FILE_ID,
+        name: { type: "string", description: "New name." },
+      },
+    },
+    httpMethod: "PATCH",
+    pathTemplate: "/files/{fileId}",
+    annotations: { title: "Rename Drive file", ...MUTATING },
+  },
+  {
+    name: "drive_api_move_file",
+    description:
+      "Move a Drive file or folder by changing its parents to the given folder.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["fileId", "parentId"],
+      properties: {
+        fileId: DRIVE_FILE_ID,
+        parentId: {
+          type: "string",
+          description: "Destination folder id.",
+        },
+      },
+    },
+    httpMethod: "PATCH",
+    pathTemplate: "/files/{fileId}",
+    annotations: { title: "Move Drive file", ...MUTATING },
+  },
+];
+
 const TOOLS_BY_CONNECTOR: Record<
   FirstPartyGoogleApiConnectorKey,
   readonly FirstPartyGoogleApiTool[]
 > = {
   gmail_api: GMAIL_API_TOOLS,
   google_calendar_api: GOOGLE_CALENDAR_API_TOOLS,
+  google_drive_api: GOOGLE_DRIVE_API_TOOLS,
 };
 
 export function isFirstPartyGoogleApiConnector(
@@ -391,7 +603,8 @@ export function isFirstPartyGoogleApiConnector(
 ): connectorKey is FirstPartyGoogleApiConnectorKey {
   return (
     connectorKey === GMAIL_API_CONNECTOR_KEY ||
-    connectorKey === GOOGLE_CALENDAR_API_CONNECTOR_KEY
+    connectorKey === GOOGLE_CALENDAR_API_CONNECTOR_KEY ||
+    connectorKey === GOOGLE_DRIVE_API_CONNECTOR_KEY
   );
 }
 

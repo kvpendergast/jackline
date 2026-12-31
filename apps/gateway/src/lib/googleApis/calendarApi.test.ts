@@ -115,4 +115,53 @@ describe("Google Calendar API tools", () => {
     assert.equal(badStart.isErr(), true);
     assert.equal(badAttendees.isErr(), true);
   });
+
+  it("rejects event ids that are not URL-safe tokens", async () => {
+    let called = false;
+    const fetchImpl = mockFetch(() => {
+      called = true;
+      return { id: "evt1" };
+    });
+    const result = await executeCalendarApiTool(
+      "calendar_api_get_event",
+      { eventId: "../secret" },
+      { ...ctxBase, fetchImpl },
+    );
+    assert.equal(result.isErr(), true);
+    assert.equal(called, false);
+  });
+
+  it("accepts email-like calendar ids and keeps the request on the base path", async () => {
+    let seen = "";
+    const fetchImpl = mockFetch((url) => {
+      seen = url.toString();
+      return { items: [] };
+    });
+    const result = await executeCalendarApiTool(
+      "calendar_api_list_events",
+      { calendarId: "team@example.com" },
+      { ...ctxBase, fetchImpl },
+    );
+    assert.equal(result.isOk(), true);
+    assert.match(seen, /\/calendar\/v3\/calendars\/team%40example.com\/events/);
+  });
+
+  it("surfaces HTTP 401 so the proxy can refresh", async () => {
+    const fetchImpl: GoogleFetch = async () =>
+      new Response(
+        JSON.stringify({
+          error: { code: 401, message: "Invalid Credentials" },
+        }),
+        { status: 401, headers: { "content-type": "application/json" } },
+      );
+    const result = await executeCalendarApiTool(
+      "calendar_api_list_calendars",
+      {},
+      { ...ctxBase, fetchImpl },
+    );
+    assert.equal(result.isErr(), true);
+    if (result.isErr()) {
+      assert.match(result.error.message, /401/);
+    }
+  });
 });

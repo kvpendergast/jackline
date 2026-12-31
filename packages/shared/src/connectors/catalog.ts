@@ -752,6 +752,24 @@ export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [
       "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
   },
   {
+    key: "google_drive_api",
+    name: "Google Drive API",
+    description:
+      "Google Drive REST API (search, read, create, rename, move). Separate from the Drive MCP server.",
+    category: "google",
+    kind: "api",
+    authMethod: "oauth",
+    credentialMode: "subject_required",
+    baseUrl: "https://www.googleapis.com/drive/v3",
+    docsUrl: null,
+    authHint:
+      "Same Google Cloud OAuth client as Drive MCP. Enable drive.googleapis.com. Request only the drive scope. Each user Connects independently of the Drive MCP server. REST calls skip Google MCP per-call confirmation.",
+    learnMoreUrl: "https://developers.google.com/drive/api/guides/about-sdk",
+    logoKey: "google_drive",
+    ...GOOGLE_OAUTH,
+    oauthScopes: "https://www.googleapis.com/auth/drive",
+  },
+  {
     key: "google_calendar",
     name: "Google Calendar",
     description: "Official Google Workspace Calendar MCP (Developer Preview).",

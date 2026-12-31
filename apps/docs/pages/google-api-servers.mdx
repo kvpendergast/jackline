@@ -4,8 +4,8 @@ title: Google API servers
 
 Jackline can talk to Google in two independent ways:
 
-1. **Google Workspace MCP servers** — catalog keys `gmail`, `google_calendar`, and the other Workspace MCP presets. These call Google's hosted MCP endpoints (`gmailmcp.googleapis.com`, `calendarmcp.googleapis.com`, …).
-2. **Google REST API servers** — catalog keys `gmail_api` and `google_calendar_api`. These call `gmail.googleapis.com` and `www.googleapis.com/calendar/v3` directly.
+1. **Google Workspace MCP servers** — catalog keys `gmail`, `google_drive`, `google_calendar`, and the other Workspace MCP presets. These call Google's hosted MCP endpoints (`gmailmcp.googleapis.com`, `drivemcp.googleapis.com`, `calendarmcp.googleapis.com`, …).
+2. **Google REST API servers** — catalog keys `gmail_api`, `google_drive_api`, and `google_calendar_api`. These call `gmail.googleapis.com`, `www.googleapis.com/drive/v3`, and `www.googleapis.com/calendar/v3` directly.
 
 They are separate servers. Each has its own connection records and tokens. Connecting, reconnecting, or disconnecting the API server never changes the MCP server, and the reverse is also true. The same Google account can be connected to the MCP server only, the API server only, or both.
 
@@ -15,22 +15,28 @@ Google's Gmail MCP server asks for a per-call elicitation approval (`ALLOW_ONCE`
 
 The Gmail REST API with `gmail.modify` has no such prompt. Jackline's Gmail API **archive** tool removes only the `INBOX` label and accepts a list of thread ids, returning per-thread results.
 
+The Drive API and Calendar API servers follow the same split: curated REST tools, independent connections, and no Google MCP per-call confirmation.
+
 The trade-off: the API path skips Google's MCP per-call confirmation. Use role grants and tool approval settings in Jackline if you still want a human gate.
 
 ## Add the servers
 
-On **Servers**, add **Gmail API** and/or **Google Calendar API** from the catalog. Reuse the same Google Cloud OAuth client (shared OAuth app) already used for the Workspace MCP servers. Scopes stay per server:
+On **Servers**, add **Gmail API**, **Google Drive API**, and/or **Google Calendar API** from the catalog. Reuse the same Google Cloud OAuth client (shared OAuth app) already used for the Workspace MCP servers. Scopes stay per server:
 
 | Server | Scopes |
 | --- | --- |
 | Gmail API | `https://www.googleapis.com/auth/gmail.modify` |
+| Google Drive API | `https://www.googleapis.com/auth/drive` |
 | Google Calendar API | `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/calendar.events` |
 
 Jackline still adds `openid email` at Connect so it can store the account address.
 
+The Drive scope is restricted, the same class as `gmail.modify`. Reading existing files and editing them needs `https://www.googleapis.com/auth/drive`.
+
 Enable these APIs on the Google Cloud project if they are not already on:
 
 - Gmail API (`gmail.googleapis.com`)
+- Google Drive API (`drive.googleapis.com`)
 - Google Calendar API (`calendar-json.googleapis.com`)
 
 Add the API scopes to the OAuth consent screen if they are missing. The existing Jackline redirect URI (`/api/v1/oauth/callback`) does not change.
@@ -39,7 +45,7 @@ Then **Activate** the server, **Sync tools** if needed (catalog create seeds the
 
 ## Connect accounts
 
-On **My Access**, Connect each Google account on **Gmail API** (and Calendar API if you added it). Use **Add another account** for a second mailbox. See [Multiple accounts](/multiple-accounts).
+On **My Access**, Connect each Google account on **Gmail API** (and Drive API or Calendar API if you added them). Use **Add another account** for a second account. See [Multiple accounts](/multiple-accounts).
 
 Agents pass `account` as a label, email, or id when two or more accounts are connected on that server.
 
@@ -54,6 +60,18 @@ Gmail API tool names are prefixed `gmail_api_` so they stay distinct from the Gm
 - `gmail_api_modify_thread_labels` — add/remove labels; `TRASH` and `SPAM` are refused
 
 There is no send, trash, or delete tool on the Gmail API server.
+
+Drive API tool names are prefixed `drive_api_`:
+
+- `drive_api_search_files` — Drive `q` syntax, paging, limited fields, shared drives
+- `drive_api_get_file` — metadata
+- `drive_api_read_file` — Docs as text/plain, Sheets as text/csv (first sheet), Slides as text/plain; other text-like files downloaded; size-capped; binary refused
+- `drive_api_list_folder` — folder children
+- `drive_api_create_folder` / `drive_api_create_file` — create a folder or a text file (optional Google Doc conversion)
+- `drive_api_update_file_content` — replace text content
+- `drive_api_rename_file` / `drive_api_move_file` — rename or change parents
+
+There is no delete, trash, sharing, permission, or ownership-transfer tool on the Drive API server.
 
 Calendar API tools are prefixed `calendar_api_`: list calendars, list/search events, get/create/update/delete event.
 

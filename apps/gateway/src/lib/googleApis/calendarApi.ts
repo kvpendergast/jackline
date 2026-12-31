@@ -21,15 +21,51 @@ export type CalendarApiCallContext = {
   fetchImpl?: GoogleFetch;
 };
 
+/** Google event ids are URL-safe tokens. */
+const EVENT_ID = /^[A-Za-z0-9_-]+$/;
+/**
+ * Calendar ids are `primary`, an email-like id, or a group/holiday id.
+ * Drive/Gmail ids use `^[A-Za-z0-9_-]+$`; Calendar ids also need `@ . #`.
+ */
+const CALENDAR_ID = /^[A-Za-z0-9._%+@#-]+$/;
+const MAX_CALENDAR_ID = 256;
+const MAX_EVENT_ID = 1_024;
+const MAX_QUERY = 1_000;
+const MAX_TEXT = 8_192;
+
 function calendarIdOf(args: Record<string, unknown>): string {
   return optionalString(args, "calendarId") ?? "primary";
 }
 
-function encodeSegment(value: string): Result<string, JacklineError> {
-  if (value.includes("/") || value.includes("..") || value.includes("\\")) {
-    return err(new BadRequestError("Invalid calendar or event id"));
+function encodeCalendarId(value: string): Result<string, JacklineError> {
+  if (
+    value.length > MAX_CALENDAR_ID ||
+    value.includes("..") ||
+    !CALENDAR_ID.test(value)
+  ) {
+    return err(new BadRequestError("Invalid calendar id"));
   }
   return ok(encodeURIComponent(value));
+}
+
+function encodeEventId(value: string): Result<string, JacklineError> {
+  if (value.length > MAX_EVENT_ID || !EVENT_ID.test(value)) {
+    return err(new BadRequestError("Invalid event id"));
+  }
+  return ok(encodeURIComponent(value));
+}
+
+function optionalBounded(
+  args: Record<string, unknown>,
+  key: string,
+  max: number,
+): Result<string | undefined, JacklineError> {
+  const value = optionalString(args, key);
+  if (value === undefined) return ok(undefined);
+  if (value.length > max || value.includes("\u0000")) {
+    return err(new BadRequestError(`Invalid ${key}`));
+  }
+  return ok(value);
 }
 
 async function calendarRequest(
@@ -113,6 +149,16 @@ function validateEventWrite(
     const attendees = validateAttendees(args["attendees"]);
     if (attendees.isErr()) return attendees;
   }
+  for (const key of ["summary", "description", "location"] as const) {
+    if (args[key] === undefined) continue;
+    const value = args[key];
+    if (typeof value !== "string") {
+      return err(new BadRequestError(`${key} must be a string`));
+    }
+    if (value.length > MAX_TEXT) {
+      return err(new BadRequestError(`${key} is too long`));
+    }
+  }
   return ok(undefined);
 }
 
@@ -138,26 +184,36 @@ export async function executeCalendarApiTool(
 ): Promise<Result<CallToolResult, JacklineError>> {
   switch (toolName) {
     case "calendar_api_list_calendars": {
+      const pageToken = optionalBounded(args, "pageToken", 2_048);
+      if (pageToken.isErr()) return err(pageToken.error);
       const listed = await calendarRequest(ctx, "GET", "/users/me/calendarList", {
         maxResults: String(optionalInt(args, "maxResults", 100, 250)),
-        pageToken: optionalString(args, "pageToken"),
+        pageToken: pageToken.value,
       });
       if (listed.isErr()) return err(listed.error);
       return ok(jsonToolResult(listed.value.json ?? {}));
     }
     case "calendar_api_list_events": {
-      const cal = encodeSegment(calendarIdOf(args));
+      const cal = encodeCalendarId(calendarIdOf(args));
       if (cal.isErr()) return err(cal.error);
+      const q = optionalBounded(args, "q", MAX_QUERY);
+      if (q.isErr()) return err(q.error);
+      const timeMin = optionalBounded(args, "timeMin", 64);
+      if (timeMin.isErr()) return err(timeMin.error);
+      const timeMax = optionalBounded(args, "timeMax", 64);
+      if (timeMax.isErr()) return err(timeMax.error);
+      const pageToken = optionalBounded(args, "pageToken", 2_048);
+      if (pageToken.isErr()) return err(pageToken.error);
       const listed = await calendarRequest(
         ctx,
         "GET",
         `/calendars/${cal.value}/events`,
         {
-          q: optionalString(args, "q"),
-          timeMin: optionalString(args, "timeMin"),
-          timeMax: optionalString(args, "timeMax"),
+          q: q.value,
+          timeMin: timeMin.value,
+          timeMax: timeMax.value,
           maxResults: String(optionalInt(args, "maxResults", 50, 250)),
-          pageToken: optionalString(args, "pageToken"),
+          pageToken: pageToken.value,
           singleEvents: args["singleEvents"] === false ? "false" : "true",
           ...(args["singleEvents"] === false ? {} : { orderBy: "startTime" }),
         },
@@ -168,8 +224,8 @@ export async function executeCalendarApiTool(
     case "calendar_api_get_event": {
       const eventId = requireString(args, "eventId");
       if (eventId.isErr()) return err(eventId.error);
-      const cal = encodeSegment(calendarIdOf(args));
-      const event = encodeSegment(eventId.value);
+      const cal = encodeCalendarId(calendarIdOf(args));
+      const event = encodeEventId(eventId.value);
       if (cal.isErr()) return err(cal.error);
       if (event.isErr()) return err(event.error);
       const got = await calendarRequest(
@@ -189,7 +245,7 @@ export async function executeCalendarApiTool(
       }
       const shape = validateEventWrite(args, true);
       if (shape.isErr()) return err(shape.error);
-      const cal = encodeSegment(calendarIdOf(args));
+      const cal = encodeCalendarId(calendarIdOf(args));
       if (cal.isErr()) return err(cal.error);
       const created = await calendarRequest(
         ctx,
@@ -204,8 +260,8 @@ export async function executeCalendarApiTool(
     case "calendar_api_update_event": {
       const eventId = requireString(args, "eventId");
       if (eventId.isErr()) return err(eventId.error);
-      const cal = encodeSegment(calendarIdOf(args));
-      const event = encodeSegment(eventId.value);
+      const cal = encodeCalendarId(calendarIdOf(args));
+      const event = encodeEventId(eventId.value);
       if (cal.isErr()) return err(cal.error);
       if (event.isErr()) return err(event.error);
       const body = eventWriteBody(args);
@@ -227,8 +283,8 @@ export async function executeCalendarApiTool(
     case "calendar_api_delete_event": {
       const eventId = requireString(args, "eventId");
       if (eventId.isErr()) return err(eventId.error);
-      const cal = encodeSegment(calendarIdOf(args));
-      const event = encodeSegment(eventId.value);
+      const cal = encodeCalendarId(calendarIdOf(args));
+      const event = encodeEventId(eventId.value);
       if (cal.isErr()) return err(cal.error);
       if (event.isErr()) return err(event.error);
       const deleted = await calendarRequest(
